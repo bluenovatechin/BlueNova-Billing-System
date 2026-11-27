@@ -1,0 +1,116 @@
+{
+  "gstRates": [0, 0.25, 3, 5, 12, 18, 28, 40],
+  "profiles": {
+    "pharma": {
+      "label": "Pharma / Medical Store",
+      "shortLabel": "Pharma",
+      "itemsMenuLabel": "Medicines DB",
+      "itemSingular": "Medicine",
+      "itemPlural": "Medicines",
+      "itemsTitle": "Medicines & Batch Stock",
+      "billItemsTitle": "Medicines & Items",
+      "customerLabel": "Buyer / Chemist",
+      "mfgLabel": "Manufacturer",
+      "packLabel": "Pack Size",
+      "defaults": { "hsn": "3004", "gstRate": 5, "unit": "Strip", "printFormat": "pharma_a4", "minStock": 20 },
+      "units": ["Strip", "Box", "Bottle", "Vial", "Tube", "Pcs", "Nos"],
+      "features": {
+        "batch": true, "expiry": true, "composition": true, "drugCategory": true, "rack": true,
+        "storage": true, "variants": false, "serial": false, "warranty": false, "mfg": true,
+        "pack": true, "customerDl": true, "scheduleH": true, "fssai": false, "drugLicense": true,
+        "pharmacist": true
+      },
+      "drugCategories": ["Schedule H", "Schedule H1", "Schedule X", "Schedule G", "OTC", "Ayurvedic", "Surgical", "General"],
+      "expiryAlertDays": 90
+    },
+    "grocery": {
+      "label": "Grocery / Supermarket / FMCG",
+      "shortLabel": "Grocery / FMCG",
+      "itemsMenuLabel": "Items & Stock",
+      "itemSingular": "Item",
+      "itemPlural": "Items",
+      "itemsTitle": "Grocery Items & Stock",
+      "billItemsTitle": "Bill Items",
+      "customerLabel": "Customer",
+      "mfgLabel": "Brand",
+      "packLabel": "Pack / Weight",
+      "defaults": { "hsn": "", "gstRate": 5, "unit": "Pcs", "printFormat": "thermal_80mm", "minStock": 10 },
+      "units": ["Pcs", "Pack", "Kg", "g", "Ltr", "ml", "Box", "Dozen"],
+      "features": {
+        "batch": true, "expiry": true, "composition": false, "drugCategory": false, "rack": true,
+        "storage": false, "variants": false, "serial": false, "warranty": false, "mfg": true,
+        "pack": true, "customerDl": false, "scheduleH": false, "fssai": true, "drugLicense": false,
+        "pharmacist": false
+      },
+      "drugCategories": [],
+      "expiryAlertDays": 30
+    },
+    "apparel": {
+      "label": "Clothing / Footwear / Apparel",
+      "shortLabel": "Apparel",
+      "itemsMenuLabel": "Products & Variants",
+      "itemSingular": "Product",
+      "itemPlural": "Products",
+      "itemsTitle": "Products, Sizes & Colours",
+      "billItemsTitle": "Bill Items",
+      "customerLabel": "Customer",
+      "mfgLabel": "Brand",
+      "packLabel": "Style / Article No",
+      "defaults": { "hsn": "", "gstRate": 5, "unit": "Pcs", "printFormat": "standard_a4", "minStock": 5 },
+      "units": ["Pcs", "Pair", "Set", "Mtr"],
+      "features": {
+        "batch": false, "expiry": false, "composition": false, "drugCategory": false, "rack": true,
+        "storage": false, "variants": true, "serial": false, "warranty": false, "mfg": true,
+        "pack": true, "customerDl": false, "scheduleH": false, "fssai": false, "drugLicense": false,
+        "pharmacist": false
+      },
+      "drugCategories": [],
+      "sizes": ["XS", "S", "M", "L", "XL", "XXL", "3XL", "Free Size", "28", "30", "32", "34", "36", "38", "40", "6", "7", "8", "9", "10"],
+      "expiryAlertDays": 0
+    },
+    "electronics": {
+      "label": "Electronics / Electrical / Mobile",
+      "shortLabel": "Electronics",
+      "itemsMenuLabel": "Products & Serials",
+      "itemSingular": "Product",
+      "itemPlural": "Products",
+      "itemsTitle": "Electronics Products & Stock",
+      "billItemsTitle": "Bill Items",
+      "customerLabel": "Customer",
+      "mfgLabel": "Brand",
+      "packLabel": "Model No",
+      "defaults": { "hsn": "", "gstRate": 18, "unit": "Nos", "printFormat": "standard_a4", "minStock": 2 },
+      "units": ["Nos", "Pcs", "Set", "Mtr", "Box", "Roll"],
+      "features": {
+        "batch": false, "expiry": false, "composition": false, "drugCategory": false, "rack": true,
+        "storage": false, "variants": false, "serial": true, "warranty": true, "mfg": true,
+        "pack": true, "customerDl": false, "scheduleH": false, "fssai": false, "drugLicense": false,
+        "pharmacist": false
+      },
+      "drugCategories": [],
+      "expiryAlertDays": 0
+    },
+    "general": {
+      "label": "General Store / Hardware / Other",
+      "shortLabel": "General",
+      "itemsMenuLabel": "Items & Stock",
+      "itemSingular": "Item",
+      "itemPlural": "Items",
+      "itemsTitle": "Items & Stock",
+      "billItemsTitle": "Bill Items",
+      "customerLabel": "Customer",
+      "mfgLabel": "Brand / Make",
+      "packLabel": "Size / Pack",
+      "defaults": { "hsn": "", "gstRate": 18, "unit": "Nos", "printFormat": "standard_a4", "minStock": 5 },
+      "units": ["Nos", "Pcs", "Kg", "Mtr", "Ltr", "Box", "Set", "Bag", "Roll"],
+      "features": {
+        "batch": false, "expiry": false, "composition": false, "drugCategory": false, "rack": true,
+        "storage": false, "variants": false, "serial": false, "warranty": true, "mfg": true,
+        "pack": true, "customerDl": false, "scheduleH": false, "fssai": false, "drugLicense": false,
+        "pharmacist": false
+      },
+      "drugCategories": [],
+      "expiryAlertDays": 0
+    }
+  }
+}

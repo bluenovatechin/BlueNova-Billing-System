@@ -1,0 +1,40 @@
+{
+  "name": "bluenova-billing",
+  "version": "1.0.0",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "setup": "npm install && npm --prefix client install && npm --prefix client run build",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "agent": "node agent/tallyAgent.js",
+    "agent:once": "node agent/tallyAgent.js --once",
+    "backup": "node scripts/backup-now.js",
+    "reset-pin": "node scripts/reset-pin.js",
+    "check": "node scripts/check-setup.js",
+    "mock:tally": "node mock-tally/server.js",
+    "build:agent": "npx pkg agent/tallyAgent.js --targets node18-win-x64 --output dist/tally-agent.exe",
+    "seed:demo": "node scripts/seed-demo.js",
+    "test": "jest",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e.offline.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "BlueNova Billing - offline GST billing, stock and Tally sync for a single store PC",
+  "devDependencies": {
+    "jest": "^30.5.2"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "fast-xml-parser": "^5.12.1",
+    "mongoose": "^9.13.1",
+    "supertest": "^7.3.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
