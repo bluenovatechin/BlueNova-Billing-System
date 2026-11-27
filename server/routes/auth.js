@@ -7,6 +7,13 @@ const auth = require('../services/authService');
 const { unscoped } = require('../tenant');
 const { handle, httpError } = require('../utils/http');
 const { recordAudit } = require('../middleware/rbac');
+const { sendMail, mailConfigured, appUrl } = require('../services/mailService');
+
+const notifyPasswordChanged = (user) => sendMail({
+  to: user.email,
+  subject: 'Your BlueNova password was changed',
+  text: `Hello ${user.name},\n\nThe password of your BlueNova account (${user.email}) was just changed. All other devices were signed out.\n\nIf this was not you, use "Forgot password?" on the sign-in page at once, or contact your store owner.\n\n${appUrl()}`
+});
 
 // ---- simple per-IP limit on sign-in style requests (20 per 15 minutes)
 const hits = new Map();
@@ -21,7 +28,7 @@ function limit(req) {
 const signupOpen = () => String(process.env.ALLOW_SIGNUP || 'true').toLowerCase() !== 'false';
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 
-router.get('/config', (req, res) => res.json({ signup: signupOpen(), emailReset: Boolean(process.env.RESEND_API_KEY) }));
+router.get('/config', (req, res) => res.json({ signup: signupOpen(), emailReset: mailConfigured() }));
 
 // POST create a business and its owner account
 router.post('/signup', handle(async (req, res) => {
@@ -41,6 +48,11 @@ router.post('/signup', handle(async (req, res) => {
     const adopted = await auth.adoptOrphanStores(business._id);
     return { user, adopted };
   });
+  sendMail({
+    to: result.user.email,
+    subject: 'Welcome to BlueNova Billing',
+    text: `Hello ${result.user.name},\n\nYour BlueNova account for ${businessName} is ready. Sign in any time at:\n${appUrl()}\n\nEmail: ${result.user.email}\n\nNext: create your store, add your items, and add your staff under Settings → Security & Staff.`
+  }); // not awaited: sign-up never waits for email
   res.status(201).json({ token: await auth.issueToken(result.user), adoptedStores: result.adopted });
 }));
 
@@ -69,6 +81,7 @@ router.post('/change-password', handle(async (req, res) => {
   user.passwordHash = auth.hashPassword(req.body.newPassword);
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
+  notifyPasswordChanged(user);
   res.json({ token: await auth.issueToken(user) });
 }));
 
@@ -89,21 +102,12 @@ router.post('/forgot', handle(async (req, res) => {
     user.resetTokenHash = sha(token);
     user.resetExpires = new Date(Date.now() + 60 * 60 * 1000);
     await user.save();
-    const link = `${String(process.env.APP_URL || '').replace(/\/+$/, '')}/?reset=${token}`;
-    if (process.env.RESEND_API_KEY) {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: process.env.MAIL_FROM || 'BlueNova <onboarding@resend.dev>',
-          to: [user.email],
-          subject: 'Reset your BlueNova password',
-          text: `Hello ${user.name},\n\nOpen this link within 1 hour to set a new password:\n${link}\n\nIf you did not ask for this, ignore this email.`
-        })
-      }).catch(err => console.error('Reset email failed:', err.message));
-    } else {
-      console.log(`[password reset] ${user.email}: ${link}`);
-    }
+    const link = `${appUrl()}/?reset=${token}`;
+    await sendMail({
+      to: user.email,
+      subject: 'Reset your BlueNova password',
+      text: `Hello ${user.name},\n\nOpen this link within 1 hour to set a new password:\n${link}\n\nIf you did not ask for this, ignore this email; your password stays the same.`
+    });
   }
   res.json({ ok: true, message: 'If an account exists for that email, a reset link has been sent. Staff can also ask their store owner to reset the password.' });
 }));
@@ -119,6 +123,7 @@ router.post('/reset', handle(async (req, res) => {
   user.resetExpires = undefined;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
+  notifyPasswordChanged(user);
   res.json({ token: await auth.issueToken(user) });
 }));
 

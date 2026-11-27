@@ -50,7 +50,7 @@ export function AuthScreen({ onSignedIn, resetToken }) {
           <h1 className="page-title" style={{ marginBottom: 4 }}>{title}</h1>
           <p className="page-subtitle">
             {mode === 'signup' ? t('Free 14-day trial. Your business data is private: no other business can see it.')
-              : mode === 'forgot' ? t('Enter your email. If an account exists, you will get a link to set a new password.')
+              : mode === 'forgot' ? (config.emailReset ? t('Enter your email. If an account exists, you will get a link to set a new password.') : t('Email is not set up on this server. Ask your store owner to set a new password for you (Settings → Security & Staff).'))
                 : mode === 'reset' ? t('Choose a new password with at least 8 characters.')
                   : t('Billing, stock, GST and accounts for your store.')}
           </p>
@@ -214,7 +214,13 @@ export function TeamCard() {
 export function AdminModal({ onClose }) {
   const t = useT();
   const [list, setList] = useState(null);
+  const [testTo, setTestTo] = useState('');
+  const [testResult, setTestResult] = useState(null);
   const load = () => api.getBusinesses().then(setList).catch(err => toast.error(err.message));
+  const testEmail = async () => {
+    setTestResult({ busy: true });
+    try { setTestResult(await api.sendTestEmail(testTo.trim())); } catch (err) { setTestResult({ ok: false, error: err.message }); }
+  };
   useEffect(() => { load(); }, []);
   const toggle = async (b) => {
     const next = b.status === 'active' ? 'suspended' : 'active';
@@ -223,6 +229,21 @@ export function AdminModal({ onClose }) {
   };
   return (
     <Modal title={<span><ShieldCheck size={16} style={{ verticalAlign: 'middle' }} /> {t('Platform admin — businesses')}</span>} onClose={onClose} width={1000}>
+      <div className="box-card" style={{ marginBottom: '1rem' }}>
+        <div className="box-card-body">
+          <div className="form-label">{t('Email setup (Brevo)')}</div>
+          <div className="toolbar-group">
+            <input type="email" className="form-input" style={{ flex: 1, minWidth: 200 }} placeholder={t('Send to (empty = your own email)')} value={testTo} onChange={e => setTestTo(e.target.value)} />
+            <button className="btn-action btn-light" disabled={testResult?.busy} onClick={testEmail}>{t('Send test email')}</button>
+          </div>
+          {testResult && !testResult.busy && (
+            <div className={`notice ${testResult.ok ? '' : 'notice-error'}`} style={{ marginTop: 8 }}>
+              {testResult.ok ? t('Sent to {to} through {p}. Check the inbox (and spam).', { to: testResult.to, p: testResult.provider }) : `${t('Not sent')}: ${testResult.error}`}
+              {testResult.appUrl === '' && <div>{t('APP_URL is not set on the server, so links in emails will not work.')}</div>}
+            </div>
+          )}
+        </div>
+      </div>
       {!list ? <div className="muted">{t('Loading…')}</div> : (
         <div className="table-responsive">
           <table className="ms-table">

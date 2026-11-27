@@ -1020,6 +1020,7 @@ const gu = {
   "Switch user role (shared counter PC)": "વપરાશકર્તાની ભૂમિકા બદલો (વહેંચાયેલ કાઉન્ટર PC)",
   "Platform admin": "પ્લેટફૉર્મ એડમિન",
   "CA / Accountant": "CA / એકાઉન્ટન્ટ",
+  "Email is not set up on this server. Ask your store owner to set a new password for you (Settings → Security & Staff).": "આ સર્વર પર ઇમેઇલ સેટ નથી. તમારા સ્ટોર માલિકને નવો પાસવર્ડ સેટ કરવા કહો (Settings → Security & Staff).",
 };
 
 export default gu;

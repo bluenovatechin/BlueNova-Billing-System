@@ -104,6 +104,7 @@ export const api = {
   removeTeamMember: (id) => del(`/team/${id}`),
   getBusinesses: () => fetchJson('/admin/businesses'),
   setBusinessStatus: (id, status) => post(`/admin/businesses/${id}/status`, { status }),
+  sendTestEmail: (to) => post('/admin/test-email', { to }),
 
   // Stores
   getStores: () => fetchJson('/stores'),

@@ -6,6 +6,7 @@ const auth = require('../services/authService');
 const { unscoped } = require('../tenant');
 const { requireRole, recordAudit } = require('../middleware/rbac');
 const { handle, httpError } = require('../utils/http');
+const { sendMail, appUrl } = require('../services/mailService');
 
 const ROLES = ['owner', 'salesperson', 'ca'];
 
@@ -47,6 +48,12 @@ router.post('/', requireRole('owner'), handle(async (req, res) => {
     if (await User.exists({ email })) throw httpError(409, 'This email already has an account (it may belong to another business)');
     const user = await User.create({ email, name, passwordHash: auth.hashPassword(req.body.password) });
     return Membership.create({ userId: user._id, businessId: req.actor.businessId, role, storeIds });
+  });
+  // Tells the new person where to sign in (the password itself is never emailed)
+  sendMail({
+    to: email,
+    subject: 'You have been added to BlueNova Billing',
+    text: `Hello ${name},\n\n${req.actor.name} added you to their BlueNova account as ${role === 'ca' ? 'CA / Accountant' : role === 'owner' ? 'Owner' : 'Salesman'}.\n\nSign in at: ${appUrl()}\nEmail: ${email}\nPassword: the one ${req.actor.name} gave you. Please change it after signing in (account menu → Change password).`
   });
   await recordAudit({ storeId: (await Store.findOne({}))?._id, actor: req.actor, action: 'team.add', entityType: 'User', entityId: member.userId, summary: `Added ${name} (${email}) as ${role}` });
   res.status(201).json({ ok: true });
