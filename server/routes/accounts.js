@@ -12,6 +12,14 @@ const typeOf = (q) => {
   return q.partyType;
 };
 
+// Salesman: customer balances only (shown while billing). Supplier payables are Owner / CA business.
+router.use((req, res, next) => {
+  if (req.actor?.role === 'salesperson' && req.query.partyType === 'supplier') {
+    return res.status(403).json({ error: 'Access denied for role \'salesperson\'. Supplier accounts are for the Owner and CA.' });
+  }
+  next();
+});
+
 // GET balance of every customer / supplier
 router.get('/balances', handle(async (req, res) => {
   const partyType = typeOf(req.query);
@@ -37,7 +45,7 @@ router.get('/statement', handle(async (req, res) => {
 }));
 
 // GET how a lump sum would be adjusted (nothing is saved)
-router.get('/allocation-preview', handle(async (req, res) => {
+router.get('/allocation-preview', requireRole('owner', 'ca'), handle(async (req, res) => {
   const partyType = typeOf(req.query);
   const party = await acc.findParty(req.query.storeId, partyType, req.query.partyId);
   let left = round2(Number(req.query.amount || 0));

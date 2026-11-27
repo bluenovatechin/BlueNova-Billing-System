@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check, LogOut, KeyRound, ShieldCheck, Menu } from 'lucide-react';
+import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check, LogOut, KeyRound, ShieldCheck, Menu, Search, Users } from 'lucide-react';
 import { api, session } from '../api';
-import { Modal, toast } from './ui';
+import { Modal, toast, PasswordInput } from './ui';
 import { useT, usePrefs, TEXT_SIZES, LANGUAGES } from '../prefs';
 import { menuFor, menuLabel } from './Sidebar';
 
@@ -9,17 +9,17 @@ const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Auditor'
 
 export default function TopHeader({
   store, stores, profile, agentStatus, userRole, actorName, onRoleChanged, onSwitchStore, onAddStore,
-  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu
+  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu, onOpenSearch, onSwitchUser
 }) {
   const t = useT();
   const { lang, setLang, textSize, setTextSize } = usePrefs();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
-  const [switchTo, setSwitchTo] = useState(null);
-  const [pin, setPin] = useState('');
-  const [name, setName] = useState('');
-  const [staff, setStaff] = useState([]);
-  const [needsPin, setNeedsPin] = useState(false);
+  // Switch user (shared counter PC): pick the person, they type THEIR OWN password
+  const [switching, setSwitching] = useState(false);
+  const [people, setPeople] = useState([]);
+  const [pick, setPick] = useState(null);
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const menuRef = useRef(null);
@@ -31,31 +31,25 @@ export default function TopHeader({
     return () => document.removeEventListener('mousedown', close);
   }, [menuOpen]);
 
-  const openSwitch = async (role) => {
+  const openSwitch = async () => {
     setMenuOpen(false);
     setError('');
-    setPin('');
-    setName('');
-    setSwitchTo(role);
-    try {
-      const [status, users] = await Promise.all([api.getPinStatus(store._id), api.getStaffUsers(store._id).catch(() => [])]);
-      setNeedsPin(role !== 'salesperson' && (status.securityEnabled || (role === 'owner' ? status.hasOwnerPin : status.hasCaPin)));
-      setStaff(users.filter(u => u.role === role));
-    } catch {
-      setNeedsPin(role !== 'salesperson');
-    }
+    setPassword('');
+    setPick(null);
+    setSwitching(true);
+    try { setPeople(await api.switchList()); } catch (err) { setError(err.message); }
   };
 
   const confirmSwitch = async (e) => {
     e?.preventDefault();
+    if (!pick) return;
     setBusy(true);
     setError('');
     try {
-      const res = await api.startSession({ storeId: store._id, role: switchTo, pin, name: name || ROLE_LABEL[switchTo] });
-      session.set({ role: res.role, name: res.name, token: res.token });
-      onRoleChanged({ role: res.role, name: res.name });
-      toast.success(t('Switched to {role}', { role: t(ROLE_LABEL[res.role]) }));
-      setSwitchTo(null);
+      const res = await api.switchUser(pick.userId, password, store._id);
+      setSwitching(false);
+      toast.success(t('Now signed in as {name}', { name: pick.name }));
+      onSwitchUser(res.token);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -91,6 +85,11 @@ export default function TopHeader({
         </div>
 
         <div className="top-right">
+          {onOpenSearch && (
+            <button type="button" className="search-btn" onClick={onOpenSearch} title={t('Search (Ctrl+K)')} aria-label={t('Search')}>
+              <Search size={17} /><span className="desktop-only">{t('Search')}</span><kbd className="desktop-only">Ctrl K</kbd>
+            </button>
+          )}
           <div
             className={`status-pill ${agentOk ? 'ok' : ''}`}
             title={agentStatus?.lastHeartbeat ? `${t('Last contact')} ${new Date(agentStatus.lastHeartbeat).toLocaleTimeString()}` : t('The Tally agent has not connected yet')}
@@ -118,13 +117,12 @@ export default function TopHeader({
                     {me.business && <div className="small muted">{me.business.name}</div>}
                   </div>
                 )}
-                {me?.role === 'owner' && <div className="user-menu-title">{t('Switch user role (shared counter PC)')}</div>}
-                {me?.role === 'owner' && Object.keys(ROLE_LABEL).map(r => (
-                  <button key={r} type="button" className="user-menu-item" onClick={() => (r === userRole ? setMenuOpen(false) : openSwitch(r))}>
-                    <span style={{ width: 16 }}>{r === userRole && <Check size={14} />}</span>{t(ROLE_LABEL[r])}
-                    {r !== 'salesperson' && <Lock size={12} className="muted" style={{ marginLeft: 'auto' }} />}
+                {me?.business && (
+                  <button type="button" className="user-menu-item" onClick={openSwitch}>
+                    <span style={{ width: 16 }}><Users size={14} /></span>{t('Switch user')}
+                    <span className="small muted" style={{ marginLeft: 'auto' }}>{t('shared PC')}</span>
                   </button>
-                ))}
+                )}
 
                 <div className="user-menu-sep" />
                 <button type="button" className="user-menu-item" onClick={() => { onToggleTheme(); }}>
@@ -179,41 +177,34 @@ export default function TopHeader({
         </div>
       </header>
 
-      {switchTo && (
-        <Modal title={<span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Lock size={16} /> {t('Switch to {role}', { role: t(ROLE_LABEL[switchTo]) })}</span>} onClose={() => setSwitchTo(null)} width={380}>
+      {switching && (
+        <Modal title={<span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Users size={16} /> {t('Switch user')}</span>} onClose={() => setSwitching(false)} width={420}>
           <form onSubmit={confirmSwitch}>
-            {staff.length > 0 && (
-              <div style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label">{t('Who is using the system?')}</label>
-                <select className="form-input" value={name} onChange={e => setName(e.target.value)}>
-                  <option value="">{t(ROLE_LABEL[switchTo])}</option>
-                  {staff.map(u => <option key={u._id} value={u.name}>{u.name}</option>)}
-                </select>
+            <p className="small muted" style={{ marginTop: 0 }}>{t('Hand this PC to someone in your team. They type their own password; then the screens show only what their role allows.')}</p>
+            <div className="switch-people">
+              {people.filter(p => !p.you || (me && me.actingRole !== me.role)).map(p => (
+                <button type="button" key={p.userId} className={`switch-person ${pick?.userId === p.userId ? 'on' : ''}`} onClick={() => { setPick(p); setPassword(''); setError(''); }}>
+                  <UserCircle2 size={20} />
+                  <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                    <span className="strong" style={{ display: 'block' }}>{p.name}{p.you ? ` (${t('you')})` : ''}</span>
+                    <span className="small muted">{t(ROLE_LABEL[p.role] || p.role)} · {p.email}</span>
+                  </span>
+                  {pick?.userId === p.userId && <Check size={16} className="text-green" />}
+                </button>
+              ))}
+              {people.length <= 1 && !error && <div className="small muted">{t('Nobody else in your team yet. The Owner adds people in Settings → Security & Staff → Team logins.')}</div>}
+            </div>
+            {pick && (
+              <div style={{ margin: '0.75rem 0' }}>
+                <label className="form-label">{t('Password of {name}', { name: pick.name })}</label>
+                <PasswordInput autoFocus autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
+                <div className="form-hint">{t('Forgot it? The Owner can set a new one in Settings → Security & Staff, or use "Forgot password?" on the sign-in page.')}</div>
               </div>
-            )}
-            {needsPin && (
-              <div style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label">{t('{role} PIN', { role: t(ROLE_LABEL[switchTo]) })}</label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoFocus
-                  className="form-input mono"
-                  style={{ fontSize: '1.1rem', letterSpacing: '0.35em', textAlign: 'center' }}
-                  value={pin}
-                  onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="••••"
-                />
-              </div>
-            )}
-            {!needsPin && switchTo !== 'salesperson' && (
-              <p className="muted small" style={{ marginBottom: '0.75rem' }}>{t('No PIN is set. Set Owner/CA PINs in Settings → Security to stop staff from switching roles.')}</p>
             )}
             {error && <div className="notice notice-error">{error}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button type="button" className="btn-action btn-light" onClick={() => setSwitchTo(null)}>{t('Cancel')}</button>
-              <button type="submit" className="btn-action btn-blue" disabled={busy}>{busy ? t('Checking…') : t('Switch')}</button>
+              <button type="button" className="btn-action btn-light" onClick={() => setSwitching(false)}>{t('Cancel')}</button>
+              <button type="submit" className="btn-action btn-blue" disabled={busy || !pick || !password}>{busy ? t('Checking…') : t('Switch')}</button>
             </div>
           </form>
         </Modal>
@@ -228,7 +219,7 @@ export function ShortcutsModal({ userRole, profile, store, onClose }) {
   const t = useT();
   const billing = [
     ['F8', 'Save bill'], ['F9', 'Save & print'], ['F2', 'Go to item search'], ['F4', 'Go to customer'],
-    ['Insert', 'Add a row'], ['↑ ↓ Enter', 'Choose from a search list'], ['Enter', 'Next field (after qty / rate)'], ['Esc', 'Close a list or window']
+    ['Ctrl K', 'Search bills, customers, items'], ['Insert', 'Add a row'], ['↑ ↓ Enter', 'Choose from a search list'], ['Enter', 'Next field (after qty / rate)'], ['Esc', 'Close a list or window']
   ];
   return (
     <Modal title={t('Keyboard shortcuts')} onClose={onClose} width={620}>

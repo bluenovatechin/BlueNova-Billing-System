@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { setDirty } from '../utils/uxState';
 import { Plus, Trash2, Save, ShoppingBag, X, Edit2, Ban, ChevronDown, ChevronRight, Wallet, Printer } from 'lucide-react';
 import DocPrintModal from './DocPrint';
 import { api } from '../api';
 import { GST_RATES, STATES, variantLabelOf } from '../utils/industry';
 import { inr, fmtDate, localDateStr, addDays, financialYearRange } from '../utils/format';
-import { Field, Empty, TallyBadge, PayBadge, DateRange, ComboBox, Modal, toast } from './ui';
+import { Field, Empty, TallyBadge, PayBadge, DateRange, ComboBox, Modal, toast, undoable } from './ui';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 
@@ -108,6 +109,11 @@ export default function PurchaseBillsScreen({ store, profile, userRole, products
     window.scrollTo?.(0, 0);
   };
 
+  // Unsaved purchase entry: ask before leaving the screen or closing the browser
+  const formDirty = showForm && (lines.some(l => l.name.trim()) || supQuery.trim() !== (editing?.supplierName || '') || head.supplierBillNo.trim() !== (editing?.supplierBillNo || ''));
+  useEffect(() => { setDirty('purchase', formDirty, 'This purchase bill is not saved. Leave and lose it?'); }, [formDirty]);
+  useEffect(() => () => setDirty('purchase', false), []);
+
   const save = async (e) => {
     e.preventDefault();
     const filled = lines.filter(l => l.name.trim() && Number(l.qty) > 0);
@@ -167,16 +173,20 @@ export default function PurchaseBillsScreen({ store, profile, userRole, products
 
   const doCancel = async () => {
     if (!reason.trim()) return toast.error(t('Enter a reason'));
-    try {
-      await api.cancelPurchaseBill(cancelling._id, reason.trim());
-      toast.success(t('{no} cancelled — stock removed', { no: cancelling.billNo }));
-      setCancelling(null);
-      setReason('');
-      load();
-      onRefresh?.();
-    } catch (err) {
-      toast.error(err.message);
-    }
+    const target = cancelling;
+    const why = reason.trim();
+    setCancelling(null);
+    setReason('');
+    undoable(t('Cancelling {no}…', { no: target.billNo }), async () => {
+      try {
+        await api.cancelPurchaseBill(target._id, why);
+        toast.success(t('{no} cancelled — stock removed', { no: target.billNo }));
+        load();
+        onRefresh?.();
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
   };
 
   const retry = async (b) => {
@@ -210,7 +220,7 @@ export default function PurchaseBillsScreen({ store, profile, userRole, products
         <form onSubmit={save} className="box-card">
           <div className="box-card-header">
             <div className="box-card-title">{editing ? t('Edit purchase {no}', { no: editing.billNo }) : t('Supplier Bill')}</div>
-            <button type="button" className="btn-action btn-light btn-sm" onClick={() => { reset(); setShowForm(false); }}><X size={13} /> {t('Close')}</button>
+            <button type="button" className="btn-action btn-light btn-sm" onClick={() => { if (formDirty && !window.confirm(t('This purchase bill is not saved. Leave and lose it?'))) return; reset(); setShowForm(false); }}><X size={13} /> {t('Close')}</button>
           </div>
           <div className="box-card-body">
             {editing && <div className="notice notice-warn">{t('Saving changes corrects the stock of every batch on this bill and updates the voucher in Tally.')}</div>}

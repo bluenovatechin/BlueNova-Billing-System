@@ -1,28 +1,49 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../prefs';
-import { X, CheckCircle, Clock, AlertCircle, MinusCircle, Ban } from 'lucide-react';
+import { X, CheckCircle, Clock, AlertCircle, MinusCircle, Ban, Eye, EyeOff, Copy, Check, Undo2 } from 'lucide-react';
 
 // ------------------------------------------------------------------ toasts
 const listeners = new Set();
 let nextId = 1;
 
-function emit(type, text) {
-  const t = { id: nextId++, type, text: String(text || '') };
+function emit(type, text, extra = {}) {
+  const t = { id: nextId++, type, text: String(text || ''), ...extra };
   listeners.forEach(fn => fn(t));
+  return t.id;
 }
+function dismiss(id) { listeners.forEach(fn => fn({ id, dismiss: true })); }
 
 export const toast = {
   success: (text) => emit('success', text),
   error: (text) => emit('error', text),
-  info: (text) => emit('info', text)
+  info: (text) => emit('info', text),
+  warn: (text) => emit('warn', text, { ms: 9000 })
 };
 
+/**
+ * Do something after a few seconds unless the user presses Undo.
+ * Used for cancel actions: nothing is sent to the server until the time is up.
+ * Leaving the page early still runs it (so a cancel is never silently lost).
+ */
+export function undoable(text, run, ms = 6000) {
+  let done = false;
+  const go = () => { if (done) return; done = true; window.removeEventListener('pagehide', go); dismiss(id); run(); };
+  const id = emit('undo', text, {
+    ms,
+    action: { label: 'Undo', onClick: () => { done = true; window.removeEventListener('pagehide', go); dismiss(id); emit('info', 'Undone — nothing was changed'); } }
+  });
+  window.addEventListener('pagehide', go);
+  setTimeout(go, ms);
+}
+
 export function ToastHost() {
+  const tr = useT();
   const [items, setItems] = useState([]);
   useEffect(() => {
     const fn = (t) => {
+      if (t.dismiss) return setItems(prev => prev.filter(x => x.id !== t.id));
       setItems(prev => [...prev, t]);
-      setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), t.type === 'error' ? 7000 : 3500);
+      setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), t.ms || (t.type === 'error' ? 7000 : 3500));
     };
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -30,9 +51,15 @@ export function ToastHost() {
   return (
     <div className="toast-host no-print">
       {items.map(t => (
-        <div key={t.id} className={`toast toast-${t.type}`} onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))}>
-          {t.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle size={16} />}
-          <span>{t.text}</span>
+        <div key={t.id} className={`toast toast-${t.type === 'undo' ? 'info' : t.type === 'warn' ? 'error' : t.type}`}
+          onClick={() => { if (!t.action) setItems(prev => prev.filter(x => x.id !== t.id)); }}>
+          {t.type === 'error' || t.type === 'warn' ? <AlertCircle size={16} /> : t.type === 'undo' ? <Clock size={16} /> : <CheckCircle size={16} />}
+          <span style={{ flex: 1 }}>{tr(t.text)}</span>
+          {t.action && (
+            <button type="button" className="btn-action btn-light btn-sm" style={{ marginLeft: 8, whiteSpace: 'nowrap' }} onClick={(e) => { e.stopPropagation(); t.action.onClick(); }}>
+              <Undo2 size={13} /> {tr(t.action.label)}
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -114,10 +141,35 @@ export function Field({ label, children, hint, style }) {
   );
 }
 
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Quick date ranges (Indian financial year = April to March). */
+export function datePreset(key, now = new Date()) {
+  const d = (y, m, day) => ymd(new Date(y, m, day));
+  const y = now.getFullYear(); const m = now.getMonth(); const day = now.getDate();
+  const fy = m >= 3 ? y : y - 1;
+  switch (key) {
+    case 'today': return { from: ymd(now), to: ymd(now) };
+    case 'yesterday': return { from: d(y, m, day - 1), to: d(y, m, day - 1) };
+    case '7d': return { from: d(y, m, day - 6), to: ymd(now) };
+    case '30d': return { from: d(y, m, day - 29), to: ymd(now) };
+    case 'month': return { from: d(y, m, 1), to: ymd(now) };
+    case 'lastMonth': return { from: d(y, m - 1, 1), to: d(y, m, 0) };
+    case 'fy': return { from: d(fy, 3, 1), to: ymd(now) };
+    case 'lastFy': return { from: d(fy - 1, 3, 1), to: d(fy, 2, 31) };
+    default: return null;
+  }
+}
+const PRESETS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month'], ['lastMonth', 'Last month'], ['fy', 'This financial year'], ['lastFy', 'Last financial year']];
+
 export function DateRange({ from, to, onChange }) {
   const t = useT();
+  const current = PRESETS.find(([k]) => { const p = datePreset(k); return p.from === from && p.to === to; })?.[0] || '';
   return (
     <div className="date-range">
+      <select className="form-input date-preset" value={current} onChange={e => { const p = datePreset(e.target.value); if (p) onChange(p); }} title={t('Quick dates')}>
+        <option value="">{t('Quick dates…')}</option>
+        {PRESETS.map(([k, label]) => <option key={k} value={k}>{t(label)}</option>)}
+      </select>
       <span>{t('From')}</span>
       <input type="date" className="form-input" value={from || ''} onChange={e => onChange({ from: e.target.value, to })} />
       <span>{t('To')}</span>
@@ -192,5 +244,78 @@ export function ComboBox({
         </div>
       )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ password with show/hide + Caps Lock hint
+/** 0–4 score with a word, for the strength bar under new passwords. */
+export function passwordStrength(pw) {
+  const s = String(pw || '');
+  if (!s) return { score: 0, label: '' };
+  let score = 0;
+  if (s.length >= 8) score++;
+  if (s.length >= 12) score++;
+  if (/[a-z]/.test(s) && /[A-Z]/.test(s)) score++;
+  if (/\d/.test(s)) score++;
+  if (/[^A-Za-z0-9]/.test(s)) score++;
+  if (/^(.)\1+$/.test(s) || /^(password|12345678|qwerty|123456789|11111111|abcd1234)/i.test(s)) score = 0;
+  if (s.length < 8) score = Math.min(score, 1);
+  score = Math.min(4, score);
+  return { score, label: ['Too short / weak', 'Weak', 'Fair', 'Good', 'Strong'][score] };
+}
+
+export function PasswordInput({ value, onChange, className = 'form-input', style, inputStyle, showStrength, ...rest }) {
+  const t = useT();
+  const [show, setShow] = useState(false);
+  const [caps, setCaps] = useState(false);
+  const checkCaps = e => { if (e.getModifierState) setCaps(e.getModifierState('CapsLock')); };
+  return (
+    <div style={{ ...style }}>
+      <div style={{ position: 'relative' }}>
+        <input {...rest} type={show ? 'text' : 'password'} className={className} value={value} onChange={onChange}
+          onKeyUp={checkCaps} onKeyDown={checkCaps} onBlur={() => setCaps(false)}
+          style={{ paddingRight: '2.5rem', width: '100%', ...inputStyle }} />
+        <button type="button" tabIndex={-1} onClick={() => setShow(s => !s)}
+          title={show ? t('Hide') : t('Show')} aria-label={show ? t('Hide') : t('Show')}
+          style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none',
+            cursor: 'pointer', color: 'var(--text-secondary)', padding: '0.35rem', minWidth: 32, minHeight: 32, display: 'flex',
+            alignItems: 'center', justifyContent: 'center' }}>
+          {show ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+      {caps && <div className="form-hint" style={{ color: 'var(--warning, #b45309)' }}>{t('Caps Lock is on')}</div>}
+      {showStrength && value ? (() => {
+        const st = passwordStrength(value);
+        const colors = ['#dc2626', '#dc2626', '#d97706', '#16a34a', '#15803d'];
+        return (
+          <div className="pw-strength" aria-live="polite">
+            <div className="pw-bars">{[0, 1, 2, 3].map(i => <span key={i} style={{ background: i < Math.max(1, st.score) ? colors[st.score] : 'var(--border-subtle)' }} />)}</div>
+            <span className="small" style={{ color: colors[st.score] }}>{t(st.label)}</span>
+          </div>
+        );
+      })() : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ copy to clipboard
+export function CopyButton({ text, title = 'Copy', size = 13 }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  if (!text) return null;
+  const copy = async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(String(text));
+    } catch {
+      const ta = document.createElement('textarea'); ta.value = String(text); document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch { /* ignore */ } ta.remove();
+    }
+    setDone(true); setTimeout(() => setDone(false), 1200);
+  };
+  return (
+    <button type="button" className="copy-btn no-print" onClick={copy} title={t(title)} aria-label={t(title)}>
+      {done ? <Check size={size} className="text-green" /> : <Copy size={size} />}
+    </button>
   );
 }

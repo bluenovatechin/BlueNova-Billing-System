@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import StoreImg from './StoreImg';
 import { Printer, X } from 'lucide-react';
 import { numberToWordsINR } from '../utils/words';
 import { inr } from '../utils/format';
@@ -121,8 +122,8 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
   };
   const Signature = ({ align = 'right' }) => (
     <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: align === 'right' ? 'flex-end' : 'flex-start', gap: 6, minHeight: cfg.signatureUrl || cfg.stampUrl ? 44 : 0 }}>
-      {cfg.stampUrl && <img src={cfg.stampUrl} alt="" style={{ height: 44, maxWidth: 90, objectFit: 'contain', opacity: 0.9 }} />}
-      {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="" style={{ height: 36, maxWidth: 120, objectFit: 'contain' }} />}
+      {cfg.stampUrl && <StoreImg src={cfg.stampUrl} alt="" style={{ height: 44, maxWidth: 90, objectFit: 'contain', opacity: 0.9 }} />}
+      {cfg.signatureUrl && <StoreImg src={cfg.signatureUrl} alt="" style={{ height: 36, maxWidth: 120, objectFit: 'contain' }} />}
     </div>
   );
   const accent = cfg.accentColor || '#0f172a';
@@ -189,7 +190,7 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', background: headerBg, borderBottom: `2px solid ${accent}`, padding: compact ? '0.5rem' : '0.75rem', margin: compact ? '0 -0.6rem 0.5rem' : '0 -1.25rem 0.75rem' }}>
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          {showLogo && <img src={store.logoUrl} alt="" style={{ width: compact ? 40 : 58, height: compact ? 40 : 58, objectFit: 'contain' }} />}
+          {showLogo && <StoreImg src={store.logoUrl} alt="" style={{ width: compact ? 40 : 58, height: compact ? 40 : 58, objectFit: 'contain' }} />}
           <div>
             <div style={{ fontSize: compact ? '1rem' : '1.3rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{store.name}</div>
             {cfg.tagline && <div style={{ fontStyle: 'italic', color: '#475569' }}>{cfg.tagline}</div>}
@@ -365,7 +366,7 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
         {/* ---- header */}
         <div style={{ display: 'grid', gridTemplateColumns: '1.55fr 1fr 0.85fr', borderBottom: B }}>
           <div style={{ padding: '6px 8px', borderRight: B, display: 'flex', gap: 8, alignItems: 'center' }}>
-            {showLogo && <img src={store.logoUrl} alt="" style={{ width: 46, height: 46, objectFit: 'contain' }} />}
+            {showLogo && <StoreImg src={store.logoUrl} alt="" style={{ width: 46, height: 46, objectFit: 'contain' }} />}
             <div>
               <div style={{ fontSize: '14pt', fontWeight: 800, textTransform: 'uppercase', lineHeight: 1.15, color: accent }}>{store.name}</div>
               {cfg.tagline && <div style={{ fontStyle: 'italic' }}>{cfg.tagline}</div>}
@@ -517,7 +518,7 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
   const Thermal = () => (
     <div className="print-sheet" style={{ width: '72mm', margin: '0 auto', padding: '2mm', fontFamily: gu ? font : 'Consolas, monospace', fontSize: '11px', position: 'relative' }}>
       <Cancelled />
-      {showLogo && <div style={{ textAlign: 'center' }}><img src={store.logoUrl} alt="" style={{ height: 40, maxWidth: '60mm', objectFit: 'contain' }} /></div>}
+      {showLogo && <div style={{ textAlign: 'center' }}><StoreImg src={store.logoUrl} alt="" style={{ height: 40, maxWidth: '60mm', objectFit: 'contain' }} /></div>}
       <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '13px' }}>{store.name}</div>
       {cfg.tagline && <div style={{ textAlign: 'center', fontSize: '10px', fontStyle: 'italic' }}>{cfg.tagline}</div>}
       <div style={{ textAlign: 'center', fontSize: '10px' }}>{store.address}</div>

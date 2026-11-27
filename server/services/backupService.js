@@ -11,10 +11,21 @@
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const {
   Store, StaffUser, AuditLog, Product, Customer, Invoice, PurchaseBill, ReturnNote,
-  VoucherEntry, StockTransaction, TallyLedgerMap, Counter, Supplier, StoreAsset
+  VoucherEntry, StockTransaction, TallyLedgerMap, Counter, Supplier, StoreAsset, BackupSnapshot
 } = require('../models');
+
+/**
+ * Where automatic backups go:
+ *  - 'file' (Windows / own PC): JSON files in BACKUP_DIR
+ *  - 'db'   (cloud, e.g. Render whose disk is wiped on every restart): compressed copies inside MongoDB
+ * BACKUP_STORE=db|file overrides; on Render (RENDER env is set by Render) the default is 'db'.
+ */
+const mode = () => ((process.env.BACKUP_STORE || (process.env.RENDER ? 'db' : 'file')).toLowerCase() === 'db' ? 'db' : 'file');
+const KEEP_DB = Number(process.env.BACKUP_KEEP_DB || 7);
+const MAX_DB_BYTES = 15 * 1024 * 1024; // a MongoDB document can hold 16 MB
 
 const BACKUP_VERSION = 2;
 const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, '..', '..', 'backups'));
@@ -70,6 +81,7 @@ function storeDir(store) {
 }
 
 async function writeBackupFile(storeId, label = '') {
+  if (mode() === 'db') return writeBackupSnapshot(storeId, label);
   const payload = await exportStore(storeId);
   const dir = storeDir(payload.store);
   fs.mkdirSync(dir, { recursive: true });
@@ -88,11 +100,42 @@ function prune(dir) {
   }
 }
 
+// ---------------------------------------------------------------- backups inside the database (cloud)
+async function writeBackupSnapshot(storeId, label = '') {
+  const payload = await exportStore(storeId);
+  const json = JSON.stringify(payload);
+  const data = zlib.gzipSync(Buffer.from(json), { level: 9 });
+  if (data.length > MAX_DB_BYTES) throw new Error('This store is too big for a database backup. Download the backup file instead.');
+  const name = `${slug(payload.store.name)}-${stamp()}${label ? `-${label}` : ''}.json`;
+  await BackupSnapshot.create({ storeId, name, day: stamp(), label, bytes: json.length, invoices: payload.invoices.length, products: payload.products.length, data });
+  // keep the newest KEEP_DB copies of this store
+  const old = await BackupSnapshot.find({ storeId }).sort({ createdAt: -1 }).skip(KEEP_DB).select('_id');
+  if (old.length) await BackupSnapshot.deleteMany({ _id: { $in: old.map(o => o._id) } });
+  return { file: name, bytes: json.length, stored: data.length, invoices: payload.invoices.length, products: payload.products.length };
+}
+
+/** The backup JSON (as text) of one saved database copy. */
+async function readBackupSnapshot(id) {
+  const snap = await BackupSnapshot.findById(id);
+  if (!snap) return null;
+  return { name: snap.name, json: zlib.gunzipSync(snap.data).toString('utf8'), storeId: snap.storeId };
+}
+
 /** Writes today's backup for every store (skips a store that already has today's file unless forced). */
 async function runDailyBackups({ force = false } = {}) {
   const results = [];
   const stores = await Store.find().select('_id name');
   for (const s of stores) {
+    if (mode() === 'db') {
+      try {
+        if (!force && await BackupSnapshot.exists({ storeId: s._id, day: stamp(), label: '' })) { results.push({ store: s.name, skipped: true }); continue; }
+        results.push({ store: s.name, ...(await writeBackupSnapshot(s._id)) });
+      } catch (err) {
+        console.error(`Backup failed for ${s.name}:`, err.message);
+        results.push({ store: s.name, error: err.message });
+      }
+      continue;
+    }
     try {
       const dir = storeDir(s);
       const todayFile = path.join(dir, `${slug(s.name)}-${stamp()}.json`);
@@ -111,7 +154,11 @@ async function runDailyBackups({ force = false } = {}) {
   return results;
 }
 
-function listBackups(store) {
+async function listBackups(store) {
+  if (mode() === 'db') {
+    const snaps = await BackupSnapshot.find({ storeId: store._id }).sort({ createdAt: -1 }).select('-data');
+    return { dir: '', mode: 'db', keep: KEEP_DB, files: snaps.map(s => ({ id: s._id, name: s.name, bytes: s.bytes, modifiedAt: s.createdAt })) };
+  }
   const dir = storeDir(store);
   if (!fs.existsSync(dir)) return { dir, files: [] };
   const files = fs.readdirSync(dir)
@@ -128,7 +175,7 @@ function scheduleDailyBackups() {
   if (process.env.AUTO_BACKUP === 'off') return null;
   const run = () => runDailyBackups().then(r => {
     const done = r.filter(x => x.file && !x.skipped).length;
-    if (done) console.log(`Auto-backup written for ${done} store(s) in ${BACKUP_DIR}`);
+    if (done) console.log(`Auto-backup written for ${done} store(s) ${mode() === 'db' ? 'in the database' : `in ${BACKUP_DIR}`}`);
   }).catch(err => console.error('Auto-backup error:', err.message));
   setTimeout(run, 15000); // shortly after start-up
   return setInterval(run, 60 * 60 * 1000); // hourly check; writes once per day per store
@@ -224,6 +271,8 @@ async function restoreBackup(backup) {
 
 module.exports = {
   BACKUP_DIR,
+  mode,
+  readBackupSnapshot,
   exportStore,
   writeBackupFile,
   runDailyBackups,

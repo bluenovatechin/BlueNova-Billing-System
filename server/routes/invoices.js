@@ -115,8 +115,9 @@ router.put('/:id', requireRole('owner'), handle(async (req, res) => {
 
 // POST cancel invoice (stock returned, Tally gets a Cancel if it was already synced)
 router.post('/:id/cancel', requireRole('owner'), handle(async (req, res) => {
-  const invoice = await cancelInvoice(req.params.id, req.body?.reason, req.actor);
-  res.json(invoice);
+  const moneyAction = ['refund', 'advance'].includes(req.body?.moneyAction) ? req.body.moneyAction : undefined;
+  const invoice = await cancelInvoice(req.params.id, req.body?.reason, req.actor, { moneyAction });
+  res.json({ ...invoice.toObject(), money: invoice._moneyResult || [] });
 }));
 
 // POST retry invoice sync

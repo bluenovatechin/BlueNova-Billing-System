@@ -14,10 +14,14 @@ import ReturnsNotesScreen from './components/ReturnsNotesScreen';
 import PaymentsAndExpensesScreen from './components/PaymentsAndExpensesScreen';
 import ReportsAndGstScreen from './components/ReportsAndGstScreen';
 import SuppliersScreen from './components/SuppliersScreen';
-import { AuthScreen, ChangePasswordModal, AdminModal } from './components/AccountScreens';
+import { AuthScreen, ChangePasswordModal, AdminModal, clearResetFromUrl } from './components/AccountScreens';
 import ExpiryStockScreen from './components/ExpiryStockScreen';
+import PlatformAdminScreen from './components/PlatformAdminScreen';
+import { preloadStoreImages } from './components/StoreImg';
 import InvoicePrintModal from './components/InvoicePrintModal';
 import { ToastHost, Modal, toast } from './components/ui';
+import { NetBanner, SessionWatch, PullToRefresh, GlobalSearch, TrialBanner } from './components/Extras';
+import { confirmLeave } from './utils/uxState';
 import { api, session } from './api';
 import { getProfile } from './utils/industry';
 import { useT } from './prefs';
@@ -46,7 +50,19 @@ function applyBrandColor(hex) {
 
 export default function App() {
   const t = useT();
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTabRaw] = useState('dashboard');
+  // Leaving a screen with unsaved work (e.g. a half-made bill) asks first
+  const activeTabRef = React.useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const setActiveTab = useCallback((tab) => {
+    if (tab === activeTabRef.current) return true;
+    if (!confirmLeave(t)) return false;
+    activeTabRef.current = tab;
+    setActiveTabRaw(tab);
+    return true;
+  }, [t]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [jump, setJump] = useState(null); // { tab, q, n } → that screen fills its search box
   const [showKeys, setShowKeys] = useState(false);
   const [userRole, setUserRole] = useState(session.role);
   const [actorName, setActorName] = useState(session.name);
@@ -102,14 +118,18 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [authVersion, setAuthVersion] = useState(0);
   const [accountModal, setAccountModal] = useState(null); // 'password' | 'admin'
-  const resetToken = new URLSearchParams(window.location.search).get('reset');
-  const signIn = (token) => { session.set({ token }); setLoading(true); setAuthVersion(v => v + 1); };
+  const resetToken = new URLSearchParams(window.location.search).get('reset')
+    || new URLSearchParams(window.location.hash.replace(/^#/, '')).get('reset');
+  const signIn = (token) => { clearResetFromUrl(); session.set({ token }); setLoading(true); setAuthVersion(v => v + 1); };
   const signOut = () => { session.clear(); setMe(null); setStores([]); setLoading(false); };
   useEffect(() => {
     const onOut = () => signOut();
+    const onSuspended = () => setSuspended(true);
     window.addEventListener('bluenova:signed-out', onOut);
-    return () => window.removeEventListener('bluenova:signed-out', onOut);
+    window.addEventListener('bluenova:suspended', onSuspended);
+    return () => { window.removeEventListener('bluenova:signed-out', onOut); window.removeEventListener('bluenova:suspended', onSuspended); };
   }, []);
+  const [suspended, setSuspended] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -127,7 +147,7 @@ export default function App() {
           setCurrentStoreId(list[0]._id);
         }
       } catch (err) {
-        if (err.status === 401) { session.clear(); setMe(null); } else setBootError(err.message);
+        if (err.status === 401) { session.clear(); setMe(null); } else if (err.code === 'SUSPENDED') setSuspended(true); else setBootError(err.message);
       } finally {
         setLoading(false);
       }
@@ -136,7 +156,9 @@ export default function App() {
 
   useEffect(() => {
     if (currentStore?._id) localStorage.setItem(STORE_KEY, currentStore._id);
-  }, [currentStore?._id]);
+    preloadStoreImages(currentStore); // signature / stamp ready before the first print
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStore?._id, currentStore?.invoiceConfig?.signatureUrl, currentStore?.invoiceConfig?.stampUrl]);
 
   // ---------------------------------------------------------------- theme
   const effectiveTheme = themeMode || currentStore?.themeMode || 'light';
@@ -202,9 +224,11 @@ export default function App() {
         const item = menuFor(userRole, profile, currentStore).find(m => m.key === e.key.toUpperCase());
         if (item) {
           e.preventDefault();
-          if (item.id !== 'generate-bill') setEditingInvoice(null);
-          setActiveTab(item.id);
+          if (setActiveTab(item.id) && item.id !== 'generate-bill') setEditingInvoice(null);
         }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
       } else if (e.key === '?' && !typing) {
         e.preventDefault();
         setShowKeys(true);
@@ -230,6 +254,7 @@ export default function App() {
   };
 
   const switchStore = (id) => {
+    if (!confirmLeave(t)) return;
     setCurrentStoreId(id);
     setEditingInvoice(null);
     setActiveTab('dashboard');
@@ -244,6 +269,22 @@ export default function App() {
   // ---------------------------------------------------------------- render
   if (loading) {
     return <div className="setup-wrap muted">{t('Loading BlueNova Billing…')}</div>;
+  }
+  if (suspended) {
+    return (
+      <div className="setup-wrap">
+        <div className="box-card setup-card">
+          <div className="box-card-body">
+            <h2 className="page-title">{t('This account is paused')}</h2>
+            <div className="notice notice-error">{t('This business account is suspended. Your data is safe. Please contact BlueNova support to re-activate it.')}</div>
+            <div className="toolbar-group">
+              <button className="btn-action btn-blue" onClick={() => window.location.reload()}>{t('Try again')}</button>
+              <button className="btn-action btn-light" onClick={() => { setSuspended(false); signOut(); }}>{t('Sign out')}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (!me && !bootError) {
     return (
@@ -284,13 +325,15 @@ export default function App() {
     );
   }
 
-  const common = { store: currentStore, profile, userRole, dataVersion };
+  const common = { store: currentStore, profile, userRole, dataVersion, jump };
+  const allowedTabs = menuFor(userRole, profile, currentStore).map(m => m.id);
+  const refreshAll = () => { bumpData(); refreshMasters(); };
 
   return (
     <div className="app-shell" style={{ display: 'flex', minHeight: '100vh' }}>
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={(t) => { if (t !== 'generate-bill') setEditingInvoice(null); setActiveTab(t); setMobileNav(false); }}
+        setActiveTab={(t) => { setMobileNav(false); if (setActiveTab(t) && t !== 'generate-bill') setEditingInvoice(null); }}
         mobileOpen={mobileNav}
         onCloseMobile={() => setMobileNav(false)}
         collapsed={sidebarCollapsed && !isNarrow}
@@ -298,6 +341,7 @@ export default function App() {
         userRole={userRole}
         profile={profile}
         store={currentStore}
+        superAdmin={Boolean(me?.superAdmin)}
       />
 
       <div className="main-content-area" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -316,9 +360,13 @@ export default function App() {
           me={me}
           onSignOut={signOut}
           onChangePassword={() => setAccountModal('password')}
-          onOpenAdmin={() => setAccountModal('admin')}
+          onOpenAdmin={() => { setMobileNav(false); setActiveTab('platform-admin'); }}
           onOpenMenu={() => setMobileNav(true)}
+          onOpenSearch={() => setSearchOpen(true)}
+          onSwitchUser={(token) => { if (confirmLeave(t)) { setActiveTabRaw('dashboard'); signIn(token); } }}
         />
+        <NetBanner onRetry={refreshAll} />
+        <TrialBanner me={me} />
 
         <main className={`app-main ${activeTab === 'generate-bill' ? 'app-main-pos' : ''}`}>
           {activeTab === 'dashboard' && (
@@ -392,6 +440,7 @@ export default function App() {
             <BuyersDirectoryScreen {...common} customers={customers} onRefresh={refreshMasters} />
           )}
 
+          {activeTab === 'platform-admin' && me?.superAdmin && <PlatformAdminScreen />}
           {activeTab === 'settings-backup' && (
             <SettingsAndBackupScreen
               {...common}
@@ -413,7 +462,7 @@ export default function App() {
       )}
 
       {showKeys && <ShortcutsModal userRole={userRole} profile={profile} store={currentStore} onClose={() => setShowKeys(false)} />}
-      <BottomNav activeTab={activeTab} setActiveTab={(t) => { if (t !== 'generate-bill') setEditingInvoice(null); setActiveTab(t); }} userRole={userRole} profile={profile} store={currentStore} onMore={() => setMobileNav(true)} />
+      <BottomNav activeTab={activeTab} setActiveTab={(t) => { if (setActiveTab(t) && t !== 'generate-bill') setEditingInvoice(null); }} userRole={userRole} profile={profile} store={currentStore} onMore={() => setMobileNav(true)} />
       {accountModal === 'password' && <ChangePasswordModal onClose={() => setAccountModal(null)} onToken={(tok) => session.set({ token: tok })} />}
       {accountModal === 'admin' && <AdminModal onClose={() => setAccountModal(null)} />}
 
@@ -430,6 +479,19 @@ export default function App() {
         </Modal>
       )}
 
+      <GlobalSearch
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        store={currentStore}
+        allowedTabs={allowedTabs}
+        customers={customers}
+        products={products}
+        profile={profile}
+        onOpenInvoice={setPrintingInvoice}
+        onJump={(tab, q) => { setActiveTab(tab); setJump({ tab, q, n: Date.now() }); setMobileNav(false); }}
+      />
+      <SessionWatch />
+      <PullToRefresh onRefresh={refreshAll} />
       <ToastHost />
     </div>
   );

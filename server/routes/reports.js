@@ -354,7 +354,7 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
 }));
 
 // GET Low-stock reorder list grouped by manufacturer / brand
-router.get('/reorder', handle(async (req, res) => {
+router.get('/reorder', OWNER_CA, handle(async (req, res) => {
   const { storeId } = req.query;
   if (!storeId) throw httpError(400, 'storeId is required');
   const products = await Product.find({ storeId, status: { $ne: 'inactive' } }).sort({ name: 1 });

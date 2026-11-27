@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import { inr, fmtDate, monthRange, downloadCsv } from '../utils/format';
-import { Modal, Empty, TallyBadge, PayBadge, DateRange, toast } from './ui';
+import { Modal, Empty, TallyBadge, PayBadge, DateRange, toast, undoable, CopyButton } from './ui';
 
 export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoice, onEditInvoice, onChanged }) {
   const t = useT();
@@ -17,6 +17,7 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
   const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState(null);
   const [reason, setReason] = useState('');
+  const [moneyAction, setMoneyAction] = useState('refund');
 
   const load = async () => {
     setLoading(true);
@@ -44,18 +45,28 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
   };
 
   const doCancel = async () => {
-    if (!reason.trim()) return toast.error('Enter a reason');
-    try {
-      const inv = await api.cancelInvoice(cancelling._id, reason.trim());
-      toast.success(`${inv.invoiceNo} cancelled — stock returned${inv.tally.action === 'Cancel' ? '; Tally will be updated' : ''}`);
-      if (inv.paidAmount > 0) toast.info(`₹${inv.paidAmount} was received on this bill — refund it or keep it as the customer's advance.`);
-      setCancelling(null);
-      setReason('');
-      load();
-      onChanged?.();
-    } catch (err) {
-      toast.error(err.message);
-    }
+    if (!reason.trim()) return toast.error(t('Enter a reason'));
+    const target = cancelling;
+    const why = reason.trim();
+    const money = moneyAction;
+    setCancelling(null);
+    setReason('');
+    // A few seconds to change your mind before anything is sent
+    undoable(t('Cancelling {no}…', { no: target.invoiceNo }), async () => {
+      try {
+        const inv = await api.cancelInvoice(target._id, why, target.customerId ? money : 'refund');
+        toast.success(t('{no} cancelled — stock returned', { no: inv.invoiceNo }));
+        (inv.money || []).forEach(m => toast.info(m.action === 'refund'
+          ? t('{amt} marked as returned to the customer ({no} cancelled)', { amt: inr(m.amount), no: m.voucherNo })
+          : t("{amt} kept as the customer's advance ({no})", { amt: inr(m.amount), no: m.voucherNo })));
+        const lump = Number(inv.paidAmount || 0);
+        if (lump > 0.005) toast.info(t("{amt} from earlier receipts is now the customer's advance", { amt: inr(lump) }));
+        load();
+        onChanged?.();
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
   };
 
   const exportCsv = () => downloadCsv(`Sales-Register-${range.from || 'all'}-${range.to || ''}.csv`,
@@ -111,7 +122,7 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
               {tbl.pageRows.map(inv => (
                 <tr key={inv._id} style={inv.isCancelled ? { opacity: 0.6 } : undefined}>
                   <td className="mono strong">
-                    {inv.invoiceNo}
+                    {inv.invoiceNo} <CopyButton text={inv.invoiceNo} title="Copy bill number" />
                     {inv.isCancelled && <div className="small text-red">CANCELLED · {inv.cancelReason}</div>}
                     {inv.updatedBy && !inv.isCancelled && <div className="small muted">{t('edited')}</div>}
                   </td>
@@ -130,7 +141,7 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
                       <><button className="btn-action btn-light btn-sm" onClick={() => onEditInvoice(inv)} title={t('Edit')}><Edit2 size={13} /></button>{' '}</>
                     )}
                     {isOwner && !inv.isCancelled && !(inv.creditedAmount > 0) && (
-                      <><button className="btn-action btn-clear btn-sm" onClick={() => { setCancelling(inv); setReason(''); }} title={t('Cancel bill')}><Ban size={13} /></button>{' '}</>
+                      <><button className="btn-action btn-clear btn-sm" onClick={() => { setCancelling(inv); setReason(''); setMoneyAction('refund'); }} title={t('Cancel bill')}><Ban size={13} /></button>{' '}</>
                     )}
                     {canTally && <button className="btn-action btn-light btn-sm" onClick={() => api.downloadInvoiceXml(inv._id, inv.invoiceNo).catch(err => toast.error(err.message))} title={t('Tally XML')}><Download size={13} /></button>}
                   </td>
@@ -156,6 +167,19 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
           </p>
           <label className="form-label">{t('Reason *')}</label>
           <input className="form-input" autoFocus value={reason} onChange={e => setReason(e.target.value)} placeholder={t('e.g. Wrong customer selected')} />
+          {Number(cancelling.paidAmount || 0) > 0.005 && (
+            <div className="notice" style={{ display: 'block', marginTop: '0.75rem' }}>
+              <div className="strong" style={{ marginBottom: 6 }}>{t('{amt} was received on this bill. What happened to the money?', { amt: inr(cancelling.paidAmount) })}</div>
+              <label className="check-row" style={{ margin: '0.2rem 0' }}>
+                <input type="radio" name="money" checked={moneyAction === 'refund' || !cancelling.customerId} onChange={() => setMoneyAction('refund')} />
+                <span>{t('Returned to the customer (the receipt is cancelled too)')}</span>
+              </label>
+              <label className="check-row" style={{ margin: '0.2rem 0', opacity: cancelling.customerId ? 1 : 0.5 }}>
+                <input type="radio" name="money" disabled={!cancelling.customerId} checked={moneyAction === 'advance' && Boolean(cancelling.customerId)} onChange={() => setMoneyAction('advance')} />
+                <span>{t("Keep it as the customer's advance (for their next bill)")}{!cancelling.customerId ? ` — ${t('only for a saved customer')}` : ''}</span>
+              </label>
+            </div>
+          )}
         </Modal>
       )}
     </div>

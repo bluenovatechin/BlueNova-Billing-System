@@ -1,7 +1,7 @@
 // The business's people: the Owner adds staff logins, sets their role and stores, resets passwords.
 const express = require('express');
 const router = express.Router();
-const { User, Membership, Store } = require('../models');
+const { User, Membership, Store, Business } = require('../models');
 const auth = require('../services/authService');
 const { unscoped } = require('../tenant');
 const { requireRole, recordAudit } = require('../middleware/rbac');
@@ -17,20 +17,28 @@ async function myStoreIds(req, ids) {
   return list;
 }
 
-async function memberOf(req, id) {
+async function memberOf(req, id, { protectCreator = true } = {}) {
   const m = await unscoped(() => Membership.findOne({ _id: id, businessId: req.actor.businessId }));
   if (!m) throw httpError(404, 'Team member not found');
+  // The person who created the business can only be changed by themselves
+  if (protectCreator) {
+    const biz = await unscoped(() => Business.findById(req.actor.businessId).select('ownerUserId'));
+    if (biz?.ownerUserId && String(biz.ownerUserId) === String(m.userId) && String(m.userId) !== String(req.actor.userId)) {
+      throw httpError(403, 'This is the main owner of the business. Only they can change their own login.');
+    }
+  }
   return m;
 }
 
 // GET everyone in my business
 router.get('/', requireRole('owner'), handle(async (req, res) => {
   const list = await unscoped(async () => {
+    const biz = await Business.findById(req.actor.businessId).select('ownerUserId');
     const ms = await Membership.find({ businessId: req.actor.businessId }).sort({ createdAt: 1 });
     const users = await User.find({ _id: { $in: ms.map(m => m.userId) } });
     return ms.map(m => {
       const u = users.find(x => String(x._id) === String(m.userId));
-      return { _id: m._id, userId: m.userId, name: u?.name, email: u?.email, status: u?.status, role: m.role, storeIds: m.storeIds, lastLoginAt: u?.lastLoginAt, you: String(m.userId) === String(req.actor.userId) };
+      return { _id: m._id, userId: m.userId, name: u?.name, email: u?.email, status: u?.status, role: m.role, storeIds: m.storeIds, lastLoginAt: u?.lastLoginAt, you: String(m.userId) === String(req.actor.userId), mainOwner: String(biz?.ownerUserId) === String(m.userId) };
     });
   });
   res.json(list);
@@ -82,7 +90,18 @@ router.post('/:id/password', requireRole('owner'), handle(async (req, res) => {
   const m = await memberOf(req, req.params.id);
   auth.validatePassword(req.body.password);
   await unscoped(() => User.updateOne({ _id: m.userId }, { $set: { passwordHash: auth.hashPassword(req.body.password) }, $inc: { tokenVersion: 1 } }));
+  await recordAudit({ storeId: (await Store.findOne({}))?._id, actor: req.actor, action: 'team.password', entityType: 'User', entityId: m.userId, summary: 'Owner set a new password' });
   res.json({ ok: true });
+}));
+
+// POST email them a "set a new password" link (when they forgot it)
+router.post('/:id/send-reset', requireRole('owner'), handle(async (req, res) => {
+  const m = await memberOf(req, req.params.id);
+  const user = await unscoped(() => User.findById(m.userId));
+  if (!user || user.status !== 'active') throw httpError(400, 'This login is disabled');
+  const r = await require('./auth').sendResetEmail(user, req, req.actor.name);
+  if (!r.ok) throw httpError(503, `The email could not be sent (${r.error}). Set a new password for them instead.`);
+  res.json({ ok: true, email: user.email });
 }));
 
 // DELETE remove someone from the business (their login is closed)

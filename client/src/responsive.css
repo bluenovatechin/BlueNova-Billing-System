@@ -145,3 +145,22 @@
 @media print {
   .bottom-nav, .drawer-backdrop { display: none !important; }
 }
+
+/* Phones/tablets: let the whole page scroll naturally.
+   The desktop shell locks height to 100vh with overflow hidden (so the billing screen never page-scrolls);
+   on phones that clipped everything below the first screen and created boxes that trapped the finger. */
+@media screen and (max-width: 900px) {
+  html, body, #root { height: auto !important; min-height: 100%; overflow-x: hidden; overflow-y: visible !important; }
+  .app-shell, .main-content-area { height: auto !important; min-height: 100vh; min-height: 100dvh; overflow: visible !important; }
+  .app-main, .app-main-pos { flex: none !important; height: auto !important; max-height: none !important; }
+  .pos-items-scroll, .pos-right .grow, .pos-left, .pos-right { flex: none !important; height: auto !important; max-height: none !important; overflow: visible !important; min-height: 0; }
+  .pos-items-scroll { overflow-x: auto !important; overflow-y: visible !important; -webkit-overflow-scrolling: touch; }
+  .table-responsive { max-height: none !important; }
+  /* sticky table headers make no sense once the page itself scrolls */
+  .ms-table thead th { position: static; }
+  /* modals: one scroll area (the body), the footer always visible */
+  .ms-modal-backdrop, .modal-overlay { padding: 0 !important; align-items: stretch !important; }
+  .ms-modal, .modal-content { height: 100dvh !important; max-height: 100dvh !important; overflow: hidden !important; }
+  .ms-modal-body { min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .modal-content > div:last-child { flex: 1; min-height: 0; }
+}

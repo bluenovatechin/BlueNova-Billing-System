@@ -11,7 +11,7 @@ const { releaseFromDoc } = require('../services/accountService');
 const { findSupplier } = require('./suppliers');
 
 // GET all purchase bills for a store
-router.get('/', handle(async (req, res) => {
+router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
   const { storeId, from, to, supplierId } = req.query;
   const query = storeId ? { storeId } : {};
   if (supplierId) query.supplierId = supplierId;
@@ -20,7 +20,7 @@ router.get('/', handle(async (req, res) => {
   res.json(await PurchaseBill.find(query).sort({ date: -1, createdAt: -1 }));
 }));
 
-router.get('/:id', handle(async (req, res) => {
+router.get('/:id', requireRole('owner', 'ca'), handle(async (req, res) => {
   const bill = await PurchaseBill.findById(req.params.id);
   if (!bill) throw httpError(404, 'Purchase bill not found');
   res.json(bill);

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Trash2, Edit2, Package, AlertTriangle, Clock, IndianRupee, SlidersHorizontal, ChevronDown, ChevronRight } from 'lucide-react';
 import { api } from '../api';
 import { useT } from '../prefs';
@@ -28,11 +28,13 @@ function expiryBadge(expiry, alertDays) {
   return { text: expiry, cls: 'ms-badge-green', days: d };
 }
 
-export default function ItemsScreen({ store, profile, userRole, products, onRefresh }) {
+export default function ItemsScreen({ store, profile, userRole, products, onRefresh, jump }) {
   const t = useT();
   const f = profile.features;
   const isOwner = userRole === 'owner';
   const [search, setSearch] = useState('');
+  // Opened from the global search (Ctrl+K): show that record
+  useEffect(() => { if (jump?.tab === 'medicines-db') setSearch(jump.q); }, [jump]);
   const [filter, setFilter] = useState('all');
   const [category, setCategory] = useState('all');
   const [editing, setEditing] = useState(null); // product or 'new'

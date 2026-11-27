@@ -10,7 +10,7 @@ const { allocateAmount, undoAllocations, findParty } = require('../services/acco
 const MODES = ['cash', 'upi', 'card', 'bank', 'cheque'];
 
 // GET all receipts, payments, and expenses
-router.get('/', handle(async (req, res) => {
+router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
   const { storeId, voucherType, from, to } = req.query;
   const query = {};
   if (storeId) query.storeId = storeId;

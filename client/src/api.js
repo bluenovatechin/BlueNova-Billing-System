@@ -1,26 +1,50 @@
-const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+export const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const API_BASE = `${API_ORIGIN}/api`;
 
 // ------------------------------------------------------------ session (role) state
 // token = the sign-in token (Authorization: Bearer). A quick role switch replaces it with a limited one.
-const KEYS = { role: 'bluenova_role', name: 'bluenova_actor_name', token: 'bluenova_auth' };
+const KEYS = { role: 'bluenova_role', name: 'bluenova_actor_name', token: 'bluenova_auth', remember: 'bluenova_remember' };
 
+// "Remember me" on: token kept in localStorage (stays after closing the browser).
+// Off: sessionStorage (gone when the browser/tab is closed) and the server gives a 12-hour token.
 export const session = {
   get role() { return localStorage.getItem(KEYS.role) || 'owner'; },
   get name() { return localStorage.getItem(KEYS.name) || ''; },
-  get token() { return localStorage.getItem(KEYS.token) || ''; },
+  get token() { return localStorage.getItem(KEYS.token) || sessionStorage.getItem(KEYS.token) || ''; },
+  get remember() { return localStorage.getItem(KEYS.remember) !== '0'; },
+  setRemember(on) { localStorage.setItem(KEYS.remember, on ? '1' : '0'); },
   set({ role, name, token }) {
     if (role) localStorage.setItem(KEYS.role, role);
     if (name !== undefined) localStorage.setItem(KEYS.name, name || '');
     if (token !== undefined) {
-      if (token) localStorage.setItem(KEYS.token, token);
-      else localStorage.removeItem(KEYS.token);
+      localStorage.removeItem(KEYS.token);
+      sessionStorage.removeItem(KEYS.token);
+      if (token) (this.remember ? localStorage : sessionStorage).setItem(KEYS.token, token);
     }
   },
   clear() {
     localStorage.removeItem(KEYS.token);
+    sessionStorage.removeItem(KEYS.token);
+  },
+  /** When the current sign-in ends (ms), read from the token itself; 0 if unknown. */
+  get expiresAt() {
+    try {
+      const body = this.token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(atob(body)).exp || 0;
+    } catch { return 0; }
   }
 };
+
+// ------------------------------------------------------------ connection state (for the "waking up" banner)
+// Events: bluenova:net {state:'slow'|'offline'|'ok'}. The Render free plan sleeps; its first answer can take ~60 s.
+let pending = 0;
+let lastState = 'ok';
+function netState(state) {
+  if (state === lastState) return;
+  lastState = state;
+  window.dispatchEvent(new CustomEvent('bluenova:net', { detail: { state } }));
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 function authHeaders() {
   return session.token ? { Authorization: `Bearer ${session.token}` } : {};
@@ -28,14 +52,37 @@ function authHeaders() {
 
 async function fetchJson(url, options = {}) {
   let res;
+  const isRead = !options.method || options.method === 'GET';
+  pending += 1;
+  const slowTimer = setTimeout(() => netState('slow'), 4000);
   try {
-    res = await fetch(`${API_BASE}${url}`, {
-      ...options,
-      headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers }
-    });
-  } catch {
-    throw new Error('Cannot reach the BlueNova server. Is it running? (Start-BlueNova.bat)');
+    // Reads are retried (the server may be waking up); saves are never sent twice.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        res = await fetch(`${API_BASE}${url}`, {
+          ...options,
+          headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers }
+        });
+        break;
+      } catch {
+        if (!isRead || attempt >= 2) {
+          netState('offline');
+          throw new Error(API_ORIGIN
+            ? 'Cannot reach the BlueNova server. Check your internet and try again.'
+            : 'Cannot reach the BlueNova server. Is it running? (Start-BlueNova.bat)');
+        }
+        netState('slow');
+        await wait(3000 * (attempt + 1));
+      }
+    }
+    netState('ok');
+  } finally {
+    clearTimeout(slowTimer);
+    pending -= 1;
   }
+  // Sliding renewal: the server hands out a fresh sign-in token while you keep working
+  const renewed = res.headers.get('X-Auth-Token');
+  if (renewed && session.token) session.set({ token: renewed });
   const text = await res.text();
   let data = null;
   try {
@@ -54,6 +101,8 @@ async function fetchJson(url, options = {}) {
       : ((data && data.error) || `Server error (${res.status})`));
     err.outdated = outdated;
     err.status = res.status;
+    err.code = data?.code;
+    if (data?.code === 'SUSPENDED') window.dispatchEvent(new Event('bluenova:suspended'));
     throw err;
   }
   return data;
@@ -91,7 +140,10 @@ export const api = {
   // Accounts
   authConfig: () => fetchJson('/auth/config'),
   signup: (data) => post('/auth/signup', data),
-  login: (data) => post('/auth/login', data),
+  login: (data) => post('/auth/login', { ...data, remember: session.remember }),
+  switchList: () => fetchJson('/auth/switch-list'),
+  switchUser: (userId, password, storeId) => post('/auth/switch', { userId, password, storeId }),
+  sendTeamReset: (id) => post(`/team/${id}/send-reset`, {}),
   me: () => fetchJson('/auth/me'),
   changePassword: (data) => post('/auth/change-password', data),
   logoutAll: () => post('/auth/logout-all'),
@@ -103,7 +155,11 @@ export const api = {
   setTeamPassword: (id, password) => post(`/team/${id}/password`, { password }),
   removeTeamMember: (id) => del(`/team/${id}`),
   getBusinesses: () => fetchJson('/admin/businesses'),
-  setBusinessStatus: (id, status) => post(`/admin/businesses/${id}/status`, { status }),
+  setBusinessStatus: (id, status, reason) => post(`/admin/businesses/${id}/status`, { status, reason }),
+  getBusiness: (id) => fetchJson(`/admin/businesses/${id}`),
+  setBusinessPlan: (id, body) => post(`/admin/businesses/${id}/plan`, body),
+  sendOwnerReset: (id) => post(`/admin/businesses/${id}/owner-reset`, {}),
+  createBusiness: (body) => post('/admin/businesses', body),
   sendTestEmail: (to) => post('/admin/test-email', { to }),
 
   // Stores
@@ -150,7 +206,7 @@ export const api = {
   previewInvoice: (data) => post('/invoices/preview', data),
   createInvoice: (data) => post('/invoices', data),
   updateInvoice: (id, data) => put(`/invoices/${id}`, data),
-  cancelInvoice: (id, reason) => post(`/invoices/${id}/cancel`, { reason }),
+  cancelInvoice: (id, reason, moneyAction) => post(`/invoices/${id}/cancel`, { reason, moneyAction }),
   retryInvoice: (id) => post(`/invoices/${id}/retry`),
   downloadInvoiceXml: (id, invoiceNo) => download(`/invoices/${id}/tally-xml`, `tally-${invoiceNo}.xml`),
   downloadBulkXml: (storeId, query = {}) => download(`/invoices/tally-xml?${qs({ storeId, ...query })}`, 'tally-invoices.xml'),
@@ -216,6 +272,7 @@ export const api = {
   listBackups: (storeId) => fetchJson(`/system/backup/list?${qs({ storeId })}`),
   runBackup: (storeId) => post('/system/backup/run', { storeId }),
   downloadBackup: (storeId) => download(`/system/backup/export?${qs({ storeId })}`, 'bluenova-backup.json'),
+  downloadSavedBackup: (id, name) => download(`/system/backup/saved/${id}`, name || 'bluenova-backup.json'),
   restoreBackup: (data) => post('/system/backup/restore', data),
 
   getHealth: () => fetchJson('/health')

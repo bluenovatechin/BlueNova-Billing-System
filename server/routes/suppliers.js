@@ -42,7 +42,7 @@ async function findSupplier(storeId, { gstin, name }) {
   return null;
 }
 
-router.get('/', handle(async (req, res) => {
+router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
   const { storeId, search } = req.query;
   if (!storeId) throw httpError(400, 'storeId is required');
   const query = { storeId };
@@ -53,7 +53,7 @@ router.get('/', handle(async (req, res) => {
   res.json(await Supplier.find(query).sort({ name: 1 }));
 }));
 
-router.get('/:id', handle(async (req, res) => {
+router.get('/:id', requireRole('owner', 'ca'), handle(async (req, res) => {
   const s = await Supplier.findById(req.params.id);
   if (!s) throw httpError(404, 'Supplier not found');
   res.json(s);

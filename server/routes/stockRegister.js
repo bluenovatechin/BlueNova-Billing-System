@@ -89,7 +89,12 @@ function inRange(fromDate, toDate) {
 router.get('/summary', handle(async (req, res) => {
   const { storeId, from, to } = req.query;
   if (!storeId) throw httpError(400, 'storeId is required');
-  res.json(await periodSummary(storeId, from, to));
+  const summary = await periodSummary(storeId, from, to);
+  if (req.actor?.role === 'salesperson') {
+    delete summary.totalValue;
+    summary.rows = summary.rows.map(({ value, ...r }) => r);
+  }
+  res.json(summary);
 }));
 
 // The old quick "purchase entry" (no batches / GST / Tally) was replaced by Purchase Bills

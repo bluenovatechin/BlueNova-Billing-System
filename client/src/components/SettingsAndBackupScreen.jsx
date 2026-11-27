@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import StoreImg from './StoreImg';
 import { Save, Key, Download, Upload, Lock, Users, History, Trash2, Palette, Image as ImageIcon, HardDrive, Copy, AlertTriangle } from 'lucide-react';
 import { api, session } from '../api';
 import { useT } from '../prefs';
 import { BUSINESS_TYPES, STATES, stateByName, getProfile } from '../utils/industry';
 import { fmtDateTime } from '../utils/format';
-import { Field, Empty, toast } from './ui';
+import { Field, Empty, toast, PasswordInput, CopyButton } from './ui';
 import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
 import { MENU } from './Sidebar';
 import { TeamCard } from './AccountScreens';
@@ -42,6 +43,23 @@ const SHOW_HIDE = [
   ['showUpiQr', 'UPI QR code to pay']
 ];
 const IMAGES = [['logo', 'Logo'], ['signature', 'Signature'], ['stamp', 'Stamp / seal']];
+
+// What each role may do (the server enforces the same rules on every request)
+const ROLE_MATRIX = [
+  ['Make bills, take payment at the counter', 'yes', 'yes', 'no'],
+  ['Edit or cancel bills', 'yes', 'no', 'no'],
+  ['Sales returns (credit notes)', 'yes', 'yes', 'view'],
+  ['Customers and items', 'yes', 'yes', 'no'],
+  ['See purchase rates and margins', 'yes', 'no', 'yes'],
+  ['Purchase bills and suppliers', 'yes', 'no', 'view'],
+  ['Payments, udhaar, expenses', 'yes', 'no', 'view'],
+  ['Reports and GST', 'yes', 'no', 'yes'],
+  ['Tally: ledger names, retry sync', 'yes', 'no', 'yes'],
+  ['Store settings, design, numbering', 'yes', 'no', 'no'],
+  ['Team logins and passwords', 'yes', 'no', 'no'],
+  ['Backups: download', 'yes', 'no', 'yes'],
+  ['Backups: restore', 'yes', 'no', 'no']
+];
 
 const TABS = ['Store Details', 'Design & Branding', 'Defaults & Messages', 'Tally & CA', 'Security & Staff', 'Backup & Audit Log'];
 
@@ -448,7 +466,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                 <Field label={t('Branch')}><input className="form-input" disabled={disabled} value={form.bankBranch} onChange={e => set('bankBranch', e.target.value)} /></Field>
                 <Field label={t('Account no')}><input className="form-input mono" disabled={disabled} value={form.bankAccountNo} onChange={e => set('bankAccountNo', e.target.value)} /></Field>
                 <Field label="IFSC"><input className="form-input mono" disabled={disabled} value={form.bankIfsc} onChange={e => set('bankIfsc', e.target.value.toUpperCase())} /></Field>
-                <Field label={t('UPI ID')}><input className="form-input" disabled={disabled} value={form.upiId} onChange={e => set('upiId', e.target.value)} /></Field>
+                <Field label={<>{t('UPI ID')} <CopyButton text={form.upiId} title="Copy UPI ID" /></>}><input className="form-input" disabled={disabled} value={form.upiId} onChange={e => set('upiId', e.target.value)} /></Field>
               </div>
             </div>
           </div>
@@ -478,7 +496,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                     <div key={kind}>
                       <div className="form-label">{t(label)}</div>
                       <div style={{ height: 64, border: '1px dashed var(--border-subtle)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', marginBottom: 6 }}>
-                        {imageOf(kind) ? <img src={imageOf(kind)} alt="" style={{ maxHeight: 56, maxWidth: '90%', objectFit: 'contain' }} /> : <span className="small muted">{t('None')}</span>}
+                        {imageOf(kind) ? <StoreImg src={imageOf(kind)} alt="" style={{ maxHeight: 56, maxWidth: '90%', objectFit: 'contain' }} /> : <span className="small muted">{t('None')}</span>}
                       </div>
                       <div className="toolbar-group">
                         <label className="btn-action btn-light btn-sm" style={{ cursor: 'pointer' }}>
@@ -831,58 +849,18 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
 
       {tab === 'Security & Staff' && isOwner && <TeamCard />}
       {tab === 'Security & Staff' && (
-        <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', alignItems: 'start' }}>
-          <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title"><Lock size={15} style={{ verticalAlign: 'middle' }} /> {t('Role PINs')}</div></div>
-            <div className="box-card-body">
-              <p className="small muted" style={{ marginBottom: '0.85rem' }}>
-                {t('With an Owner PIN set, the server only accepts Owner actions (prices, edits, cancellations, settings, backups) after the PIN is entered. Everyone else works as Salesman. 5 wrong tries lock that role for 5 minutes.')}
-              </p>
-              <div className="form-grid g2">
-                <Field label={`Owner PIN ${pinStatus.hasOwnerPin ? '(set ✓)' : '(not set)'}`}>
-                  <input type="password" inputMode="numeric" maxLength={6} className="form-input mono" value={pins.owner} onChange={e => setPins({ ...pins, owner: e.target.value.replace(/\D/g, '') })} placeholder={t('4–6 digits')} />
-                </Field>
-                <Field label={`CA PIN ${pinStatus.hasCaPin ? '(set ✓)' : '(not set)'}`}>
-                  <input type="password" inputMode="numeric" maxLength={6} className="form-input mono" value={pins.ca} onChange={e => setPins({ ...pins, ca: e.target.value.replace(/\D/g, '') })} placeholder={t('4–6 digits')} />
-                </Field>
-              </div>
-              <div className="toolbar-group">
-                <button className="btn-action btn-blue" onClick={savePins}><Save size={14} /> {t('Save PIN')}</button>
-                {pinStatus.hasCaPin && <button className="btn-action btn-light" onClick={() => clearPin('ca')}>{t('Remove CA PIN')}</button>}
-                {pinStatus.hasOwnerPin && <button className="btn-action btn-light" onClick={() => clearPin('owner')}>{t('Remove Owner PIN')}</button>}
-              </div>
-              <p className="small muted" style={{ marginTop: '0.75rem' }}>{t('Forgot the Owner PIN? Run')} <span className="mono">{t('npm run reset-pin')}</span> {t('in the BlueNova folder on this PC.')}</p>
-            </div>
-          </div>
-
-          <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title"><Users size={15} style={{ verticalAlign: 'middle' }} /> {t('Staff names (shown in the audit log)')}</div></div>
-            <div className="box-card-body">
-              <div className="toolbar-group" style={{ marginBottom: '0.75rem' }}>
-                <input className="form-input" style={{ flex: 1 }} placeholder={t('Staff name')} value={newStaff.name} onChange={e => setNewStaff({ ...newStaff, name: e.target.value })} />
-                <select className="form-input" style={{ width: 130 }} value={newStaff.role} onChange={e => setNewStaff({ ...newStaff, role: e.target.value })}>
-                  <option value="salesperson">{t('Salesman')}</option>
-                  <option value="owner">{t('Owner')}</option>
-                  <option value="ca">CA</option>
-                </select>
-                <button className="btn-action btn-blue" onClick={async () => {
-                  if (!newStaff.name.trim()) return;
-                  try {
-                    await api.createStaffUser({ storeId: store._id, ...newStaff });
-                    setNewStaff({ name: '', role: 'salesperson' });
-                    setStaff(await api.getStaffUsers(store._id));
-                  } catch (err) { toast.error(err.message); }
-                }}>{t('Add')}</button>
-              </div>
+        <div className="box-card">
+          <div className="box-card-header"><div className="box-card-title"><Lock size={15} style={{ verticalAlign: 'middle' }} /> {t('Who can do what')}</div></div>
+          <div className="box-card-body">
+            <p className="small muted" style={{ marginBottom: '0.75rem' }}>
+              {t('Every person signs in with their own email and password. On a shared counter PC use the account menu → Switch user: the other person types their own password. Each business is completely separate: no other business, and no person outside your team, can see your data.')}
+            </p>
+            <div className="table-responsive">
               <table className="ms-table">
+                <thead><tr><th>{t('Work')}</th><th className="center">{t('Owner')}</th><th className="center">{t('Salesman')}</th><th className="center">CA</th></tr></thead>
                 <tbody>
-                  {staff.length === 0 && <Empty colSpan={3}>{t('No staff added')}</Empty>}
-                  {staff.map(u => (
-                    <tr key={u._id}>
-                      <td className="strong">{u.name}</td>
-                      <td><span className="ms-badge ms-badge-blue" style={{ textTransform: 'uppercase' }}>{u.role === 'salesperson' ? 'Salesman' : u.role}</span></td>
-                      <td className="right"><button className="icon-btn" onClick={async () => { await api.deleteStaffUser(u._id); setStaff(await api.getStaffUsers(store._id)); }}><Trash2 size={14} color="var(--danger)" /></button></td>
-                    </tr>
+                  {ROLE_MATRIX.map(([what, o, s, c]) => (
+                    <tr key={what}><td>{t(what)}</td>{[o, s, c].map((v, i) => <td key={i} className="center">{v === 'yes' ? <span className="text-green strong">✓</span> : v === 'no' ? <span className="text-red">✕</span> : <span className="small muted">{t(v)}</span>}</td>)}</tr>
                   ))}
                 </tbody>
               </table>
@@ -896,11 +874,18 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
           <div className="box-card">
             <div className="box-card-header"><div className="box-card-title"><HardDrive size={15} style={{ verticalAlign: 'middle' }} /> {t('Backups')}</div></div>
             <div className="box-card-body">
-              <div className="notice" style={{ display: 'block' }}>
-                {info?.autoBackup !== false ? <>{t('A backup of this store is saved')} <strong>{t('automatically every day')}</strong> {t('(last 30 kept) in:')}</> : <>{t('Automatic backup is')} <strong>{t('off')}</strong>{t('. Backup folder:')}</>}
-                <div className="mono strong" style={{ marginTop: 4, wordBreak: 'break-all' }}>{backups.dir || info?.backupDir || '…'}</div>
-                <div className="small" style={{ marginTop: 4 }}>{t('Copy this folder to a pen drive or Google Drive at least once a week — if this PC\'s disk fails, those copies are your only data.')}</div>
-              </div>
+              {backups.mode === 'db' ? (
+                <div className="notice" style={{ display: 'block' }}>
+                  {t('A backup of this store is saved')} <strong>{t('automatically every day')}</strong> {t('in the online database (last {n} days kept).', { n: backups.keep || 7 })}
+                  <div className="small" style={{ marginTop: 4 }}>{t('Also download a backup file once a week and keep it on your PC or Google Drive.')}</div>
+                </div>
+              ) : (
+                <div className="notice" style={{ display: 'block' }}>
+                  {info?.autoBackup !== false ? <>{t('A backup of this store is saved')} <strong>{t('automatically every day')}</strong> {t('(last 30 kept) in:')}</> : <>{t('Automatic backup is')} <strong>{t('off')}</strong>{t('. Backup folder:')}</>}
+                  <div className="mono strong" style={{ marginTop: 4, wordBreak: 'break-all' }}>{backups.dir || info?.backupDir || '…'}</div>
+                  <div className="small" style={{ marginTop: 4 }}>{t('Copy this folder to a pen drive or Google Drive at least once a week — if this PC\'s disk fails, those copies are your only data.')}</div>
+                </div>
+              )}
               <div className="toolbar-group" style={{ marginBottom: '1rem' }}>
                 {isOwner && <button className="btn-action btn-blue" onClick={async () => {
                   try { const r = await api.runBackup(store._id); toast.success(`Saved ${Math.round(r.bytes / 1024)} KB backup`); setBackups(await api.listBackups(store._id)); } catch (err) { toast.error(err.message); }
@@ -914,11 +899,14 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                 )}
               </div>
               <table className="ms-table">
-                <thead><tr><th>{t('Backup file')}</th><th>{t('Saved')}</th><th className="right">{t('Size')}</th></tr></thead>
+                <thead><tr><th>{t('Backup file')}</th><th>{t('Saved')}</th><th className="right">{t('Size')}</th><th /></tr></thead>
                 <tbody>
-                  {backups.files.length === 0 && <Empty colSpan={3}>{t('No backup files yet (first automatic backup runs shortly after start-up)')}</Empty>}
+                  {backups.files.length === 0 && <Empty colSpan={4}>{t('No backup files yet (first automatic backup runs shortly after start-up)')}</Empty>}
                   {backups.files.slice(0, 10).map(fl => (
-                    <tr key={fl.name}><td className="mono small">{fl.name}</td><td>{fmtDateTime(fl.modifiedAt)}</td><td className="right">{Math.max(1, Math.round(fl.bytes / 1024))} KB</td></tr>
+                    <tr key={fl.id || fl.name}>
+                      <td className="mono small">{fl.name}</td><td>{fmtDateTime(fl.modifiedAt)}</td><td className="right">{Math.max(1, Math.round(fl.bytes / 1024))} KB</td>
+                      <td className="right">{fl.id && <button className="btn-action btn-light btn-sm" title={t('Download')} onClick={() => api.downloadSavedBackup(fl.id, fl.name).catch(err => toast.error(err.message))}><Download size={13} /></button>}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>

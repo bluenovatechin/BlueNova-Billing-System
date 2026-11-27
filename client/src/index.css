@@ -1732,3 +1732,47 @@ kbd {
   color: #fca5a5;
   border-color: rgba(220, 38, 38, 0.4);
 }
+/* ---------------------------------------------------------------- small UX helpers */
+.check-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.75rem; cursor: pointer; font-size: 0.9rem; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--primary); }
+.pw-strength { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.35rem; }
+.pw-bars { display: flex; gap: 3px; flex: 0 0 120px; }
+.pw-bars span { flex: 1; height: 5px; border-radius: 3px; transition: background 0.2s; }
+.copy-btn { background: none; border: none; cursor: pointer; color: var(--text-secondary); padding: 2px 4px; vertical-align: middle; border-radius: 4px; display: inline-flex; }
+.copy-btn:hover { background: var(--bg-hover, rgba(0, 0, 0, 0.06)); color: var(--primary); }
+.contact-links { display: inline-flex; align-items: center; gap: 0.35rem; }
+.icon-link { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; color: var(--primary); background: var(--primary-light, rgba(37, 99, 235, 0.1)); }
+.icon-link.wa { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+.recent-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; padding: 0.4rem 0.2rem 0.2rem; }
+.chip { border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-main); border-radius: 999px; padding: 0.2rem 0.65rem; font-size: 0.8rem; cursor: pointer; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { border-color: var(--primary); color: var(--primary); }
+.draft-notice { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.date-range .date-preset { width: auto; min-width: 130px; }
+.search-btn { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); border-radius: 999px; padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem; }
+.search-btn:hover { border-color: var(--primary); color: var(--primary); }
+.search-btn kbd { font-size: 0.7rem; border: 1px solid var(--border-subtle); border-radius: 4px; padding: 0 4px; }
+.gsearch-backdrop { align-items: flex-start !important; padding-top: 10vh !important; z-index: 1150 !important; }
+.gsearch { padding: 0 !important; overflow: hidden; }
+.gsearch-input { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--border-subtle); }
+.gsearch-input .form-input { border: none; box-shadow: none; font-size: 1rem; }
+.gsearch-list { max-height: 60vh; overflow-y: auto; }
+.gsearch-item { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; border: none; background: none; padding: 0.6rem 1rem; cursor: pointer; color: var(--text-main); }
+.gsearch-item.active { background: var(--primary-light, rgba(37, 99, 235, 0.1)); }
+.gsearch-title, .gsearch-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.net-banner { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem; font-size: 0.85rem; position: sticky; top: 0; z-index: 790; }
+.net-slow { background: #fef3c7; color: #92400e; }
+.net-off { background: #fee2e2; color: #991b1b; }
+.spin { animation: bn-spin 1s linear infinite; }
+@keyframes bn-spin { to { transform: rotate(360deg); } }
+.ptr { position: fixed; top: 0; left: 0; right: 0; z-index: 1200; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; padding-bottom: 6px; background: linear-gradient(var(--bg-surface), transparent); color: var(--primary); pointer-events: none; }
+.toast-undo, .toast-warn { }
+@media (max-width: 900px) {
+  .gsearch-backdrop { padding-top: 0 !important; }
+  .gsearch-list { max-height: none; flex: 1; }
+  .search-btn { border: none; padding: 0.4rem; }
+  .net-banner { top: 52px; }
+}
+.switch-people { display: flex; flex-direction: column; gap: 0.4rem; max-height: 50vh; overflow-y: auto; }
+.switch-person { display: flex; align-items: center; gap: 0.65rem; width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); color: var(--text-main); cursor: pointer; text-align: left; }
+.switch-person:hover { border-color: var(--primary); }
+.switch-person.on { border-color: var(--primary); background: var(--primary-light, rgba(37, 99, 235, 0.08)); box-shadow: 0 0 0 1px var(--primary) inset; }

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Search, Trash2, Edit2, FileText } from 'lucide-react';
 import { api } from '../api';
 import { STATES, stateByName } from '../utils/industry';
-import { Modal, Field, Empty, toast } from './ui';
+import { Modal, Field, Empty, toast, CopyButton } from './ui';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import ExcelTools from './ExcelTools';
@@ -11,11 +11,13 @@ import { inr } from '../utils/format';
 
 const blank = (store) => ({ name: '', supplierCode: '', contactPerson: '', phone: '', email: '', gstin: '', state: store.state, address: '', dlNumber: '', fssaiNo: '', paymentTermsDays: 30, openingBalance: '' });
 
-export default function SuppliersScreen({ store, profile, userRole, dataVersion }) {
+export default function SuppliersScreen({ store, profile, userRole, dataVersion, jump }) {
   const t = useT();
   const isOwner = userRole === 'owner';
   const [suppliers, setSuppliers] = useState([]);
   const [search, setSearch] = useState('');
+  // Opened from the global search (Ctrl+K): show that record
+  useEffect(() => { if (jump?.tab === 'suppliers') setSearch(jump.q); }, [jump]);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blank(store));
   const [saving, setSaving] = useState(false);
@@ -110,7 +112,7 @@ export default function SuppliersScreen({ store, profile, userRole, dataVersion 
                   <td className="mono small">{x.supplierCode || '—'}</td>
                   <td className="strong">{x.name}{x.address && <div className="small muted">{x.address}</div>}</td>
                   <td className="small">{[x.contactPerson, x.phone].filter(Boolean).join(' · ') || '—'}</td>
-                  <td className="mono small">{x.gstin || <span className="muted">{t('Unregistered')}</span>}</td>
+                  <td className="mono small nowrap">{x.gstin ? <>{x.gstin} <CopyButton text={x.gstin} title="Copy GSTIN" /></> : <span className="muted">{t('Unregistered')}</span>}</td>
                   {profile.features.drugLicense && <td className="small">{x.dlNumber || <span className="text-amber">{t('missing')}</span>}</td>}
                   <td className="small">{x.state}</td>
                   <td className="right">{x.paymentTermsDays}</td>

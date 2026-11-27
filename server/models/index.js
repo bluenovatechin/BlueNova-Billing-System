@@ -17,6 +17,7 @@ const AuditLog = require('./AuditLog');
 const AppSetting = require('./AppSetting');
 const Supplier = require('./Supplier');
 const StoreAsset = require('./StoreAsset');
+const BackupSnapshot = require('./BackupSnapshot');
 const Business = require('./Business');
 const User = require('./User');
 const Membership = require('./Membership');
@@ -38,6 +39,7 @@ module.exports = {
   AppSetting,
   Supplier,
   StoreAsset,
+  BackupSnapshot,
   Business,
   User,
   Membership

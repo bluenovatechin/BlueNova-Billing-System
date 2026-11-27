@@ -1,8 +1,8 @@
 import React from 'react';
+import StoreImg from './StoreImg';
 import {
   Sparkles, LayoutDashboard, FilePlus2, FileText, Package, TableProperties, Users, Settings,
-  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2, Menu, X
-} from 'lucide-react';
+  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2, Menu, X, ShieldCheck } from 'lucide-react';
 import { useT } from '../prefs';
 
 // Single source of truth for screens, groups, keyboard shortcuts and who may open them
@@ -51,7 +51,7 @@ export function BottomNav({ activeTab, setActiveTab, userRole, profile, store, o
   );
 }
 
-export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollapsed, userRole = 'owner', profile, store, mobileOpen = false, onCloseMobile }) {
+export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollapsed, userRole = 'owner', profile, store, mobileOpen = false, onCloseMobile, superAdmin = false }) {
   const t = useT();
   const items = menuFor(userRole, profile, store);
   const groups = [];
@@ -68,7 +68,7 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
       <div className="sidebar-header">
         <div className="sidebar-brand">
           {store?.logoUrl
-            ? <img src={store.logoUrl} alt="" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }} />
+            ? <StoreImg src={store.logoUrl} alt="" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }} />
             : <Sparkles size={20} style={{ color: 'var(--primary)' }} />}
           {!collapsed && <span>{store?.appName || 'BlueNova'}</span>}
         </div>
@@ -101,6 +101,15 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
             })}
           </div>
         ))}
+        {superAdmin && (
+          <div className="nav-group">
+            {!collapsed && <div className="nav-group-title">{t('BlueNova company')}</div>}
+            <button className={`nav-item ${activeTab === 'platform-admin' ? 'active' : ''}`} onClick={() => setActiveTab('platform-admin')} title={t('Platform admin')}>
+              <ShieldCheck size={18} />
+              {!collapsed && <span className="nav-label">{t('Platform admin')}</span>}
+            </button>
+          </div>
+        )}
       </nav>
     </aside>
     </>

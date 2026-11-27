@@ -44,7 +44,7 @@ app.use(cors({
   origin: allowedOrigins.length > 0 ? allowedOrigins : true,
   allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-name', 'x-session'],
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  exposedHeaders: ['Content-Disposition']
+  exposedHeaders: ['Content-Disposition', 'X-Auth-Token']
 }));
 
 // Backup restore files can be large; every other request is limited to 20 MB.

@@ -8,7 +8,8 @@ const { signSession, verifySession } = require('../middleware/rbac');
 const { unscoped } = require('../tenant');
 const { httpError } = require('../utils/http');
 
-const TOKEN_DAYS = 14;
+const TOKEN_DAYS = 30;          // "Remember me" (renewed while in use)
+const SHORT_HOURS = 12;         // not remembered: ends 12 h after the last use
 const superAdmins = () => String(process.env.SUPER_ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 
 function hashPassword(password) {
@@ -33,9 +34,15 @@ function validEmail(e) {
 }
 
 /** cap: an Owner's login limited to a lower role (quick switch on a shared counter PC). */
-async function issueToken(user, cap = null, capName = '') {
-  return signSession({ kind: 'auth', uid: String(user._id), v: user.tokenVersion || 0, ...(cap ? { cap, capName } : {}) }, TOKEN_DAYS * 24);
+/** Sign-in token. opts.short = "Remember me" was off (12 hours instead of 30 days). */
+async function issueToken(user, cap = null, capName = '', opts = {}) {
+  const short = Boolean(opts.short);
+  return signSession({ kind: 'auth', uid: String(user._id), v: user.tokenVersion || 0, ...(cap ? { cap, capName } : {}), ...(short ? { s: 1 } : {}) },
+    short ? SHORT_HOURS : TOKEN_DAYS * 24);
 }
+
+/** Hours a token lives (used for sliding renewal). */
+const tokenLifeHours = (short) => (short ? SHORT_HOURS : TOKEN_DAYS * 24);
 
 /** Reads the Bearer token: returns { user, membership, business, storeIds, superAdmin } or null. */
 async function authenticate(header) {
@@ -53,7 +60,7 @@ async function authenticate(header) {
       const all = (await Store.find({ businessId: business._id }).select('_id')).map(s => s._id);
       storeIds = membership.storeIds?.length ? all.filter(id => membership.storeIds.map(String).includes(String(id))) : all;
     }
-    return { user, membership, business, storeIds, superAdmin, cap: payload.cap || null, capName: payload.capName || '' };
+    return { user, membership, business, storeIds, superAdmin, cap: payload.cap || null, capName: payload.capName || '', short: Boolean(payload.s), exp: payload.exp };
   });
 }
 
@@ -74,7 +81,14 @@ function publicMe(auth) {
  * Stores created before accounts existed (or on a local install) have no business.
  * The first business ever created takes them over, so existing data is not lost.
  */
-async function adoptOrphanStores(businessId) {
+/**
+ * Old data (stores made before logins existed) joins the FIRST business — but on a server with
+ * SUPER_ADMIN_EMAILS set (the live site) only when that first account is a platform admin,
+ * so a stranger who signs up first can never take over existing data.
+ */
+async function adoptOrphanStores(businessId, email = '') {
+  const admins = superAdmins();
+  if (admins.length && !admins.includes(String(email).toLowerCase())) return 0;
   return unscoped(async () => {
     if ((await Business.countDocuments()) !== 1) return 0;
     const r = await Store.updateMany({ $or: [{ businessId: null }, { businessId: { $exists: false } }] }, { $set: { businessId } });
@@ -82,4 +96,4 @@ async function adoptOrphanStores(businessId) {
   });
 }
 
-module.exports = { hashPassword, checkPassword, validatePassword, validEmail, issueToken, authenticate, publicMe, adoptOrphanStores, superAdmins };
+module.exports = { tokenLifeHours, hashPassword, checkPassword, validatePassword, validEmail, issueToken, authenticate, publicMe, adoptOrphanStores, superAdmins };

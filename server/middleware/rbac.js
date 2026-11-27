@@ -187,6 +187,13 @@ async function attachActor(req, res, next) {
     const role = capped ? auth.cap : (base || 'owner');
     const name = (capped && auth.capName) || auth.user.name;
     req.auth = auth;
+    // Sliding renewal: while someone keeps working, hand out a fresh token (X-Auth-Token) so
+    // they are not signed out in the middle of the day. Renew after 1/12 of the life (1 h or 2.5 days at most 1 day).
+    const { tokenLifeHours, issueToken } = require('../services/authService');
+    const lifeMs = tokenLifeHours(auth.short) * 3600 * 1000;
+    if (auth.exp && lifeMs - (auth.exp - Date.now()) > Math.min(lifeMs / 12, 24 * 3600 * 1000)) {
+      res.setHeader('X-Auth-Token', await issueToken(auth.user, auth.cap, auth.capName, { short: auth.short }));
+    }
     req.actor = { role, name, userId: auth.user._id, baseRole: base, businessId: auth.business?._id, viaSession: capped };
     // Super Admin sees every business only in the admin area; elsewhere they work in their own business
     runScoped({ storeIds: auth.storeIds, businessId: auth.business?._id, superAdmin: Boolean(auth.superAdmin && adminArea) }, () => next());

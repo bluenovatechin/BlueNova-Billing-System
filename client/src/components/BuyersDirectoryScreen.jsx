@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Trash2, Edit2, FileText } from 'lucide-react';
+import { Plus, Search, Trash2, Edit2, FileText, Phone, MessageCircle } from 'lucide-react';
 import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import ExcelTools from './ExcelTools';
 import { STATES, stateByName } from '../utils/industry';
-import { Modal, Field, Empty, toast } from './ui';
+import { Modal, Field, Empty, toast, CopyButton } from './ui';
 import StatementModal from './StatementModal';
 import { inr } from '../utils/format';
 
 const blank = (store) => ({ name: '', buyerId: '', area: '', gstin: '', dlNumber: '', state: store.state, phone: '', address: '', creditLimit: '', creditDays: '', openingBalance: '', customFields: {} });
 
-export default function BuyersDirectoryScreen({ store, profile, userRole, customers, onRefresh }) {
+export default function BuyersDirectoryScreen({ store, profile, userRole, customers, onRefresh, jump }) {
   const t = useT();
   const showDl = profile.features.customerDl;
   const [search, setSearch] = useState('');
+  // Opened from the global search (Ctrl+K): show that record
+  useEffect(() => { if (jump?.tab === 'buyers-stores') setSearch(jump.q); }, [jump]);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blank(store));
   const [saving, setSaving] = useState(false);
@@ -110,8 +112,16 @@ export default function BuyersDirectoryScreen({ store, profile, userRole, custom
                   <td className="mono small">{c.buyerId || '—'}</td>
                   <td className="strong">{c.name}</td>
                   <td className="small">{c.area || '—'}</td>
-                  <td className="small">{c.phone || '—'}</td>
-                  <td className="mono small">{c.gstin || <span className="muted">{t('Unregistered')}</span>}</td>
+                  <td className="small nowrap">{c.phone ? (
+                    <span className="contact-links">
+                      {c.phone}
+                      <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`} className="icon-link" title={t('Call')} aria-label={t('Call')} onClick={e => e.stopPropagation()}><Phone size={14} /></a>
+                      {c.phone.replace(/\D/g, '').length >= 10 && (
+                        <a href={`https://wa.me/91${c.phone.replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noreferrer" className="icon-link wa" title="WhatsApp" aria-label="WhatsApp" onClick={e => e.stopPropagation()}><MessageCircle size={14} /></a>
+                      )}
+                    </span>
+                  ) : '—'}</td>
+                  <td className="mono small nowrap">{c.gstin ? <>{c.gstin} <CopyButton text={c.gstin} title="Copy GSTIN" /></> : <span className="muted">{t('Unregistered')}</span>}</td>
                   {showDl && <td className="small">{c.dlNumber || '—'}</td>}
                   <td className="small">{c.state}</td>
                   <td className="right nowrap">{(() => {

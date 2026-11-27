@@ -5,3 +5,8 @@ client/node_modules
 dist/
 client/dist/
 backups/
+
+# AI handoff notes (private, local only)
+ai-handoff/
+AGENTS.md
+CLAUDE.md

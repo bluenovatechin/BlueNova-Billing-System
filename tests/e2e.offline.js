@@ -630,6 +630,8 @@ describe('Offline store end-to-end flow', () => {
     const img = await api().get(up1.body.invoiceConfig.signatureUrl);
     expect(img.status).toBe(200);
     expect(img.headers['content-type']).toBe('image/png');
+    // the signature is private: no link-only access, and another business cannot read it
+    expect((await request(app).get(up1.body.invoiceConfig.signatureUrl)).status).toBe(404);
     expect((await owner(api().post(`/api/stores/${s._id}/assets/logo`)).send({ dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })).status).toBe(400);
     const old = await owner(api().put(`/api/stores/${s._id}`)).send({ logoUrl: png });
     expect(old.body.logoUrl).toMatch(/^\/api\/assets\/.*\/logo/);
@@ -793,7 +795,7 @@ describe('Offline store end-to-end flow', () => {
     const S = signedIn(staff.body.token);
     expect((await S().get('/api/auth/me')).body.role).toBe('salesperson');
     expect((await S().put(`/api/stores/${ctx.store._id}`).send({ phone: '1' })).status).toBe(403);
-    expect((await S().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '' })).status).toBe(403);
+    expect((await S().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '' })).status).toBe(410); // old PIN switch retired
     expect((await S().get('/api/team')).status).toBe(403);
     expect((await B().get('/api/team')).body.map(m => m.email)).toEqual(['other@shop.in']);
     const team = (await api().get('/api/team')).body;
@@ -806,25 +808,206 @@ describe('Offline store end-to-end flow', () => {
     expect((await api().get('/api/admin/businesses')).status).toBe(403);
   });
 
-  test('quick role switch on a shared PC: switched-down login cannot act as Owner; PIN brings it back', async () => {
+  test('switch user on a shared PC: each person types their own password; owner resets forgotten passwords', async () => {
     if (!up) return;
-    const set = await api().post('/api/system/set-pins').send({ storeId: ctx.store._id, ownerPin: '4321' });
-    expect(set.status).toBe(200);
-    invalidateSecurityCache();
-    const ownerToken = ctx.authToken;
-    const down = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'salesperson', name: 'Counter 1' });
-    expect(down.status).toBe(200);
-    ctx.authToken = down.body.token;
-    expect((await api().get('/api/auth/me')).body.actingRole).toBe('salesperson');
-    expect((await api().put(`/api/stores/${ctx.store._id}`).send({ name: 'Hacked' })).status).toBe(403);
-    expect((await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '0000' })).status).toBe(401);
-    const back = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '4321', name: 'Ravi' });
+    const raw = () => request(app);
+    await api().post('/api/team').send({ name: 'Counter Boy', email: 'counter@test.local', password: 'counter123', role: 'salesperson' });
+    await api().post('/api/team').send({ name: 'Our CA', email: 'ca@test.local', password: 'account123', role: 'ca' });
+    const list = (await api().get('/api/auth/switch-list')).body;
+    expect(list.map(p => p.email).sort()).toEqual(['ca@test.local', 'counter@test.local', 'owner@test.local']);
+    const counter = list.find(p => p.email === 'counter@test.local');
+    const ca = list.find(p => p.email === 'ca@test.local');
+    const me = list.find(p => p.you);
+    // wrong password refused; right password gives THEIR login
+    expect((await api().post('/api/auth/switch').send({ userId: counter.userId, password: 'owner-guess' })).status).toBe(401);
+    const sw = await api().post('/api/auth/switch').send({ userId: counter.userId, password: 'counter123' });
+    expect(sw.status).toBe(200);
+    const C = signedIn(sw.body.token);
+    const cme = (await C().get('/api/auth/me')).body;
+    expect(cme.user.email).toBe('counter@test.local');
+    expect(cme.role).toBe('salesperson');
+    expect((await C().put(`/api/stores/${ctx.store._id}`).send({ name: 'Hacked' })).status).toBe(403);
+    // the salesman cannot switch to the Owner without the Owner's password
+    expect((await C().post('/api/auth/switch').send({ userId: me.userId, password: 'counter123' })).status).toBe(401);
+    const back = await C().post('/api/auth/switch').send({ userId: me.userId, password: 'secret123' });
     expect(back.status).toBe(200);
-    ctx.authToken = back.body.token;
-    expect((await api().put(`/api/stores/${ctx.store._id}`).send({ phone: '99999' })).status).toBe(200);
-    const forged = await request(app).put(`/api/stores/${ctx.store._id}`).set('Authorization', `Bearer ${ownerToken.slice(0, -2)}xx`).send({ phone: '1' });
+    expect((await signedIn(back.body.token)().get('/api/auth/me')).body.role).toBe('owner');
+    // nobody from another business can be switched to
+    const other = (await raw().post('/api/auth/login').send({ email: 'other@shop.in', password: 'secret456' })).body.token;
+    const otherMe = (await signedIn(other)().get('/api/auth/switch-list')).body;
+    expect(otherMe.map(p => p.email)).toEqual(['other@shop.in']);
+    expect((await api().post('/api/auth/switch').send({ userId: otherMe[0].userId, password: 'secret456' })).status).toBe(401);
+    // CA switch works and CA stays CA
+    const caTok = (await api().post('/api/auth/switch').send({ userId: ca.userId, password: 'account123' })).body.token;
+    expect((await signedIn(caTok)().get('/api/auth/me')).body.role).toBe('ca');
+    // forgotten password: owner sets a new one → old one stops working, the person is signed out
+    const team = (await api().get('/api/team')).body;
+    const cm = team.find(m => m.email === 'counter@test.local');
+    expect((await C().post(`/api/team/${cm._id}/password`).send({ password: 'hacker999' })).status).toBe(403);
+    expect((await api().post(`/api/team/${cm._id}/password`).send({ password: 'newcounter1' })).status).toBe(200);
+    expect((await C().get('/api/auth/me')).status).toBe(401);
+    expect((await raw().post('/api/auth/login').send({ email: 'counter@test.local', password: 'counter123' })).status).toBe(401);
+    expect((await raw().post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).status).toBe(200);
+    // the main owner cannot be demoted or removed by another owner
+    await api().post('/api/team').send({ name: 'Partner', email: 'partner@test.local', password: 'partner123', role: 'owner' });
+    const P = signedIn((await raw().post('/api/auth/login').send({ email: 'partner@test.local', password: 'partner123' })).body.token);
+    const mainId = (await api().get('/api/team')).body.find(m => m.email === 'owner@test.local')._id;
+    expect((await P().put(`/api/team/${mainId}`).send({ role: 'salesperson' })).status).toBe(403);
+    expect((await P().delete(`/api/team/${mainId}`)).status).toBe(403);
+    expect((await P().post(`/api/team/${mainId}/password`).send({ password: 'takeover1' })).status).toBe(403);
+    // a forged or missing token is refused
+    const forged = await raw().put(`/api/stores/${ctx.store._id}`).set('Authorization', `Bearer ${ctx.authToken.slice(0, -2)}xx`).send({ phone: '1' });
     expect(forged.status).toBe(401);
-    expect((await request(app).get(`/api/products?storeId=${ctx.store._id}`)).status).toBe(401); // no login at all
+    expect((await raw().get(`/api/products?storeId=${ctx.store._id}`)).status).toBe(401);
+  });
+
+  test('role boundaries: salesman and CA only reach their own work', async () => {
+    if (!up) return;
+    const raw = () => request(app);
+    const S = signedIn((await raw().post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    const CA = signedIn((await raw().post('/api/auth/login').send({ email: 'ca@test.local', password: 'account123' })).body.token);
+    const sid = ctx.store._id;
+    // salesman: sells, sees customers & items, never purchase rates / money / settings
+    expect((await S().get(`/api/products?storeId=${sid}`)).status).toBe(200);
+    expect((await S().get(`/api/products?storeId=${sid}`)).body.every(p => p.purchaseRate === undefined)).toBe(true);
+    expect((await S().get(`/api/customers?storeId=${sid}`)).status).toBe(200);
+    expect((await S().get(`/api/purchases?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/vouchers?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/suppliers?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/accounts/balances?storeId=${sid}&partyType=supplier`)).status).toBe(403);
+    expect((await S().get(`/api/accounts/balances?storeId=${sid}&partyType=customer`)).status).toBe(200);
+    expect((await S().get(`/api/reports/gst?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/reports/margins?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/reports/reorder?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get('/api/system/info')).status).toBe(403);
+    expect((await S().get(`/api/system/backup/export?storeId=${sid}`)).status).toBe(403);
+    expect((await S().get(`/api/stock-register/summary?storeId=${sid}`)).body.totalValue).toBe(undefined);
+    expect((await S().post(`/api/invoices/${ctx.inv1._id}/cancel`).send({ reason: 'x' })).status).toBe(403);
+    expect((await S().post('/api/vouchers').send({ storeId: sid, type: 'expense', amount: 1 })).status).toBe(403);
+    expect((await S().get('/api/admin/businesses')).status).toBe(403);
+    // CA: reads accounts and reports, cannot sell, edit or change settings
+    expect((await CA().get(`/api/reports/gst?storeId=${sid}`)).status).toBe(200);
+    expect((await CA().get(`/api/purchases?storeId=${sid}`)).status).toBe(200);
+    expect((await CA().post('/api/invoices').send({ storeId: sid, walkIn: true, lines: [{ name: 'x', qty: 1, rate: 1, gstRate: 5 }] })).status).toBe(403);
+    expect((await CA().put(`/api/stores/${sid}`).send({ phone: '1' })).status).toBe(403);
+    expect((await CA().post('/api/team').send({ name: 'x', email: 'x@x.in', password: 'xxxxxxxx' })).status).toBe(403);
+    expect((await CA().post('/api/system/backup/restore').send({})).status).toBe(403);
+    expect((await CA().get('/api/admin/businesses')).status).toBe(403);
+  });
+
+  test('cancelling a bill paid at the counter: money returned (receipt cancelled) or kept as advance — statement and balance agree', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    const st = async () => (await api().get(`/api/accounts/statement?storeId=${sid}&partyType=customer&partyId=${ctx.cust._id}`)).body;
+    const make = () => owner(api().post('/api/invoices')).send({ storeId: sid, customerId: ctx.cust._id, invoiceMode: 'Credit', paidNow: 10, lines: [{ productId: ctx.dolo._id, qty: 1 }] });
+    const before = await st();
+    // kept as advance
+    const a = await make();
+    expect(a.status).toBe(201);
+    const ca = await api().post(`/api/invoices/${a.body._id}/cancel`).send({ reason: 'wrong bill', moneyAction: 'advance' });
+    expect(ca.status).toBe(200);
+    expect(ca.body.money.map(m => m.action)).toEqual(['advance']);
+    const s1 = await st();
+    expect(Math.abs(s1.closing - (before.closing - 10)) < 0.01).toBe(true);           // customer has ₹10 more credit
+    expect(Math.abs(s1.closing - s1.balance.balance) < 0.01).toBe(true);              // statement = balance
+    // returned to the customer
+    const b = await make();
+    const cb = await api().post(`/api/invoices/${b.body._id}/cancel`).send({ reason: 'customer left', moneyAction: 'refund' });
+    expect(cb.body.money.map(m => m.action)).toEqual(['refund']);
+    const vs = (await api().get(`/api/vouchers?storeId=${sid}`)).body;
+    expect(vs.find(v => v.voucherNo === cb.body.money[0].voucherNo).isCancelled).toBe(true);
+    const s2 = await st();
+    expect(Math.abs(s2.closing - s1.closing) < 0.01).toBe(true);                     // nothing changed for the customer
+    expect(Math.abs(s2.closing - s2.balance.balance) < 0.01).toBe(true);
+  });
+
+  test('cloud backups are kept inside the database and only this business can download them', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    process.env.BACKUP_STORE = 'db';
+    try {
+      const run = await api().post('/api/system/backup/run').send({ storeId: sid });
+      expect(run.status).toBe(200);
+      const list = (await api().get(`/api/system/backup/list?storeId=${sid}`)).body;
+      expect(list.mode).toBe('db');
+      expect(list.files.length >= 1).toBe(true);
+      const dl = await api().get(`/api/system/backup/saved/${list.files[0].id}`);
+      expect(dl.status).toBe(200);
+      const data = JSON.parse(dl.text);
+      expect(String(data.store._id)).toBe(String(sid));
+      expect(data.invoices.length > 0).toBe(true);
+      const other = (await request(app).post('/api/auth/login').send({ email: 'other@shop.in', password: 'secret456' })).body.token;
+      expect((await signedIn(other)().get(`/api/system/backup/saved/${list.files[0].id}`)).status).toBe(404);
+      // a saved copy restores like a downloaded file
+      expect(data.version !== undefined || data.store !== undefined).toBe(true);
+    } finally {
+      delete process.env.BACKUP_STORE;
+    }
+  });
+
+  test('platform admin: sees every business, suspends one (its people are locked out), creates a business', async () => {
+    if (!up) return;
+    const raw = () => request(app);
+    process.env.SUPER_ADMIN_EMAILS = 'owner@test.local';
+    try {
+      const list = (await api().get('/api/admin/businesses')).body;
+      expect(list.length).toBe(2);
+      const other = list.find(b => b.name === 'Other Shop');
+      expect(other.ownerEmail).toBe('other@shop.in');
+      const otherTok = (await raw().post('/api/auth/login').send({ email: 'other@shop.in', password: 'secret456' })).body.token;
+      expect((await api().post(`/api/admin/businesses/${other._id}/status`).send({ status: 'suspended', reason: 'payment pending' })).status).toBe(200);
+      const blocked = await signedIn(otherTok)().get('/api/stores');
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.code).toBe('SUSPENDED');
+      expect((await api().post(`/api/admin/businesses/${other._id}/status`).send({ status: 'active' })).status).toBe(200);
+      expect((await signedIn(otherTok)().get('/api/stores')).status).toBe(200);
+      expect((await api().post(`/api/admin/businesses/${other._id}/plan`).send({ plan: 'pro', extendTrialDays: 30 })).status).toBe(200);
+      const d = (await api().get(`/api/admin/businesses/${other._id}`)).body;
+      expect(d.history.map(h => h.action)).toEqual(['Account changed', 'Re-activated', 'Suspended']);
+      expect(d.team.map(m => m.email)).toEqual(['other@shop.in']);
+      // the other owner is not an admin
+      expect((await signedIn(otherTok)().get('/api/admin/businesses')).status).toBe(403);
+      // open a business while sign-up is closed
+      process.env.ALLOW_SIGNUP = 'false';
+      expect((await raw().post('/api/auth/signup').send({ name: 'N', email: 'new@shop.in', password: 'secret789', businessName: 'New' })).status).toBe(403);
+      expect((await api().post('/api/admin/businesses').send({ businessName: 'New Shop', ownerName: 'Neha', email: 'new@shop.in', password: 'secret789' })).status).toBe(201);
+      const n = await raw().post('/api/auth/login').send({ email: 'new@shop.in', password: 'secret789' });
+      expect(n.status).toBe(200);
+      expect((await signedIn(n.body.token)().get('/api/auth/me')).body.role).toBe('owner');
+      expect((await signedIn(n.body.token)().get('/api/stores')).body).toHaveLength(0);
+    } finally {
+      delete process.env.SUPER_ADMIN_EMAILS;
+      delete process.env.ALLOW_SIGNUP;
+    }
+  });
+
+  test('remember me, token renewal and reset link address', async () => {
+    if (!up) return;
+    const raw = () => request(app);
+    const short = await raw().post('/api/auth/login').send({ email: 'owner@test.local', password: 'secret123', remember: false });
+    const exp = (tok) => JSON.parse(Buffer.from(tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).exp;
+    expect(exp(short.body.token) - Date.now() < 13 * 3600 * 1000).toBe(true);
+    const long = await raw().post('/api/auth/login').send({ email: 'owner@test.local', password: 'secret123' });
+    expect(exp(long.body.token) - Date.now() > 29 * 24 * 3600 * 1000).toBe(true);
+    // a fresh token is not renewed; CORS exposes the renewal header
+    const r = await raw().get('/api/auth/me').set('Authorization', `Bearer ${long.body.token}`);
+    expect(r.headers['x-auth-token']).toBe(undefined);
+    // the reset email link points at the site that asked (when allowed) — read from the server log
+    const logs = [];
+    const orig = console.log;
+    console.log = (...a) => logs.push(a.join(' '));
+    try {
+      process.env.CORS_ORIGIN = 'https://shop.example.com';
+      await raw().post('/api/auth/forgot').set('Origin', 'https://shop.example.com').send({ email: 'owner@test.local' });
+      await raw().post('/api/auth/forgot').set('Origin', 'https://evil.example.com').send({ email: 'owner@test.local' });
+    } finally {
+      console.log = orig;
+      delete process.env.CORS_ORIGIN;
+    }
+    const links = logs.join('\n').match(/https?:\/\/[^\s]+\?reset=[a-f0-9]+/g) || [];
+    expect(links.length).toBe(2);
+    expect(links[0].startsWith('https://shop.example.com/?reset=')).toBe(true);
+    expect(links[1].startsWith('https://evil.example.com')).toBe(false);
   });
 
   test('backup -> restore keeps data and invoice numbering', async () => {

@@ -7,6 +7,7 @@ import { inr, localDateStr, addDays } from '../utils/format';
 import { Modal, Field, ComboBox, toast } from './ui';
 import { useT } from '../prefs';
 import { fillTemplate, templateOf } from '../utils/printFormat';
+import { setDirty, getRecent, pushRecent, saveDraft, loadDraft } from '../utils/uxState';
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 let rowSeq = 1;
@@ -152,7 +153,55 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
       gstRate: String(l.gstRate),
       taxInclusive: Boolean(l.taxInclusive)
     })));
+    editSnapshot.current = null; // taken on the next render, once the rows are in
   }, [editingInvoice, store.state]);
+
+  // ---------------------------------------------------------------- unsaved work, drafts, recent lists
+  const editSnapshot = useRef(null);
+  const rowsSig = (list) => JSON.stringify(list.map(({ key, ...r }) => r));
+  useEffect(() => {
+    if (isEdit && editSnapshot.current === null && rows.length) editSnapshot.current = rowsSig(rows);
+  });
+  const editChanged = isEdit && editSnapshot.current !== null && rowsSig(rows) !== editSnapshot.current;
+  // Editing a saved bill: warn before leaving with changes. A new bill is kept as a draft instead.
+  useEffect(() => { setDirty('bill', editChanged, 'Your changes to this bill are not saved. Leave and lose them?'); }, [editChanged]);
+  useEffect(() => () => setDirty('bill', false), []);
+
+  // Draft: a new bill survives a reload, a closed browser or moving to another screen
+  const [draftOffer, setDraftOffer] = useState(() => {
+    if (editingInvoice) return null;
+    const d = loadDraft(store._id);
+    return d && d.rows?.length ? d : null;
+  });
+  useEffect(() => {
+    if (isEdit) return undefined;
+    if (!rows.length) { if (!draftOffer) saveDraft(store._id, null); return undefined; }
+    const id = setTimeout(() => saveDraft(store._id, {
+      rows, customerId, buyer, invoiceMode, paidNow, notes, transporterName, lrNumber, lrDate, dueDate, taxSystem
+    }), 400);
+    return () => clearTimeout(id);
+  }, [rows, customerId, buyer, invoiceMode, paidNow, notes, transporterName, lrNumber, lrDate, dueDate, taxSystem, isEdit, store._id, draftOffer]);
+  const restoreDraft = () => {
+    const d = draftOffer;
+    setRows(d.rows.map(r => ({ ...r, key: rowSeq++ })));
+    if (d.customerId && customers.some(c => c._id === d.customerId)) setCustomerId(d.customerId); else setCustomerId('');
+    setBuyer(d.buyer || blankBuyer(store.state));
+    setInvoiceMode(d.invoiceMode || 'Cash');
+    setPaidNow(d.paidNow ?? '');
+    setNotes(d.notes || ''); setTransporterName(d.transporterName || ''); setLrNumber(d.lrNumber || ''); setLrDate(d.lrDate || '');
+    if (d.dueDate) setDueDate(d.dueDate);
+    if (d.taxSystem) setTaxSystem(d.taxSystem);
+    setDraftOffer(null);
+    toast.info(t('Draft restored. Check rates and stock before saving.'));
+  };
+  const discardDraft = () => { setDraftOffer(null); if (!rows.length) saveDraft(store._id, null); };
+
+  const recentCustomers = useMemo(() => getRecent(store._id, 'customers').map(id => customers.find(c => c._id === id)).filter(Boolean).slice(0, 6),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customers, store._id, lastSaved]);
+  const recentItems = useMemo(() => getRecent(store._id, 'items').map(id => products.find(p => p._id === id && p.status !== 'inactive')).filter(Boolean).slice(0, 8),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [products, store._id, lastSaved]);
 
   useEffect(() => {
     if (isEdit) return;
@@ -254,13 +303,19 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
 
   const itemMatches = useMemo(() => {
     const s = search.trim().toLowerCase();
-    if (!s) return activeProducts.slice(0, 40);
+    if (!s) {
+      // Nothing typed yet: the items billed most recently come first
+      const recentIds = getRecent(store._id, 'items');
+      const recent = recentIds.map(id => activeProducts.find(p => p._id === id)).filter(Boolean);
+      return [...recent, ...activeProducts.filter(p => !recentIds.includes(p._id))].slice(0, 40);
+    }
     const exact = activeProducts.filter(p => (p.barcode || '').toLowerCase() === s || (p.sku || '').toLowerCase() === s
       || (p.variants || []).some(v => (v.barcode || '').toLowerCase() === s || (v.sku || '').toLowerCase() === s));
     if (exact.length) return exact;
     return activeProducts.filter(p => p.name.toLowerCase().includes(s) || (p.composition || '').toLowerCase().includes(s)
       || (p.manufacturer || '').toLowerCase().includes(s) || (p.hsn || '').startsWith(s)).slice(0, 40);
-  }, [activeProducts, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProducts, search, store._id, lastSaved]);
 
   const addProduct = (p) => {
     const code = search.trim().toLowerCase();
@@ -374,6 +429,7 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
     setSaving(true);
     try {
       let inv;
+      setDirty('bill', false);
       if (isEdit) {
         inv = await api.updateInvoice(editingInvoice._id, { lines, date: invoiceDate, dueDate, transporterName, lrNumber, lrDate, notes });
         toast.success(t('Invoice {no} updated', { no: inv.invoiceNo }));
@@ -395,6 +451,10 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
           ...(overrideCreditLimit ? { overrideCreditLimit: true } : {})
         });
         toast.success(t('Invoice {no} saved (₹{amt}). Queued for Tally.', { no: inv.invoiceNo, amt: inv.totals.grandTotal }));
+        pushRecent(store._id, 'customers', [inv.customerId]);
+        pushRecent(store._id, 'items', rows.map(r => r.productId), 12);
+        setDraftOffer(null);
+        saveDraft(store._id, null);
         setLastSaved(inv);
         resetForm();
       }
@@ -471,7 +531,7 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
           <button type="button" className="details-toggle" onClick={() => setShowDetails(s => !s)}>
             {t('More details')} {showDetails ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
-          {isEdit && <button className="btn-action btn-light btn-sm" onClick={onCancelEdit}><X size={13} /> {t('Cancel editing')}</button>}
+          {isEdit && <button className="btn-action btn-light btn-sm" onClick={() => { setDirty('bill', false); onCancelEdit(); }}><X size={13} /> {t('Cancel editing')}</button>}
           {showDetails && (
             <div className="form-grid g5" style={{ width: '100%', marginBottom: 0 }}>
               <Field label={t('Due date')}><input type="date" className="form-input" value={dueDate} onChange={e => setDueDate(e.target.value)} /></Field>
@@ -483,6 +543,16 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
           )}
         </div>
 
+        {draftOffer && !isEdit && (
+          <div className="notice draft-notice">
+            <span style={{ flex: 1 }}>{t('Unsaved bill from {time} ({n} items){who}', {
+              time: new Date(draftOffer.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+              n: draftOffer.rows.length, who: draftOffer.buyer?.name ? ` — ${draftOffer.buyer.name}` : ''
+            })}</span>
+            <button type="button" className="btn-action btn-blue btn-sm" onClick={restoreDraft}>{t('Restore')}</button>
+            <button type="button" className="btn-action btn-light btn-sm" onClick={discardDraft}>{t('Discard')}</button>
+          </div>
+        )}
         <div className="pos-panel pos-items">
           <div className="pos-search">
             <Search size={18} className="muted" />
@@ -513,6 +583,12 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
             />
           </div>
 
+          {!search && recentItems.length > 0 && (
+            <div className="recent-chips">
+              <span className="small muted">{t('Recent')}:</span>
+              {recentItems.map(p => <button type="button" key={p._id} className="chip" onClick={() => addProduct(p)} title={`${t('Stock')} ${p.currentStock}`}>{p.name}</button>)}
+            </div>
+          )}
           <div className="pos-items-scroll">
             {rows.length === 0 ? (
               <div className="pos-empty">
@@ -709,6 +785,12 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
                     </div>
                   )}
                 />
+                {!custQuery && recentCustomers.length > 0 && (
+                  <div className="recent-chips" style={{ marginTop: 6 }}>
+                    <span className="small muted">{t('Recent')}:</span>
+                    {recentCustomers.map(c => <button type="button" key={c._id} className="chip" onClick={() => selectCustomer(c)}>{c.name}</button>)}
+                  </div>
+                )}
                 <div className="form-grid g2" style={{ marginTop: 6, marginBottom: 0, gap: 6 }}>
                   <input className="form-input" value={buyer.phone} onChange={e => setBuyer(b => ({ ...b, phone: e.target.value }))} placeholder={t('Phone')} />
                   <input className="form-input mono" maxLength={15} value={buyer.gstin} onChange={e => setBuyer(b => ({ ...b, gstin: e.target.value.toUpperCase() }))} placeholder={t('GSTIN (B2B)')} />
@@ -774,7 +856,7 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
             <button className="btn-action btn-blue" disabled={saving || !rows.length} onClick={() => save(true)}>
               <Printer size={15} /> {t('Print')} (F9)
             </button>
-            <button className="btn-action btn-clear wide" disabled={saving} onClick={() => (isEdit ? onCancelEdit() : ((!rows.length || window.confirm(t('Clear this bill?'))) && resetForm()))}>
+            <button className="btn-action btn-clear wide" disabled={saving} onClick={() => (isEdit ? (setDirty('bill', false), onCancelEdit()) : ((!rows.length || window.confirm(t('Clear this bill?'))) && resetForm()))}>
               <RotateCcw size={14} /> {isEdit ? t('Cancel') : t('Clear bill')}
             </button>
           </div>

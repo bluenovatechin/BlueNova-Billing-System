@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import StoreImg from './StoreImg';
 import { Printer, X, MessageCircle, Wallet } from 'lucide-react';
 import { api } from '../api';
 import { useT } from '../prefs';
@@ -80,7 +81,7 @@ export default function StatementModal({ store, partyType, partyId, onClose, isO
               <div className="print-sheet" style={{ fontFamily: kit.font, fontSize: '9pt', border: `1px solid ${accent}`, padding: '10px 12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #000', paddingBottom: 6, marginBottom: 6 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    {cfg.showLogo !== false && store.logoUrl && <img src={store.logoUrl} alt="" style={{ width: 44, height: 44, objectFit: 'contain' }} />}
+                    {cfg.showLogo !== false && store.logoUrl && <StoreImg src={store.logoUrl} alt="" style={{ width: 44, height: 44, objectFit: 'contain' }} />}
                     <div>
                     <div style={{ fontSize: '13pt', fontWeight: 800, textTransform: 'uppercase', color: accent }}>{store.name}</div>
                     <div style={{ textTransform: 'uppercase' }}>{store.address}</div>
@@ -142,8 +143,8 @@ export default function StatementModal({ store, partyType, partyId, onClose, isO
                   <div style={{ textAlign: 'right', alignSelf: 'flex-end' }}>
                     {kit.L('For')} <strong>{store.name}</strong>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 6, minHeight: 30 }}>
-                      {cfg.stampUrl && <img src={cfg.stampUrl} alt="" style={{ height: 40, maxWidth: 90, objectFit: 'contain' }} />}
-                      {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="" style={{ height: 32, maxWidth: 120, objectFit: 'contain' }} />}
+                      {cfg.stampUrl && <StoreImg src={cfg.stampUrl} alt="" style={{ height: 40, maxWidth: 90, objectFit: 'contain' }} />}
+                      {cfg.signatureUrl && <StoreImg src={cfg.signatureUrl} alt="" style={{ height: 32, maxWidth: 120, objectFit: 'contain' }} />}
                     </div>
                     <div>{kit.L('Authorised Signatory')}</div>
                   </div>

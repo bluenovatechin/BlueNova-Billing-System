@@ -6,7 +6,7 @@ import { useT } from '../prefs';
 import { useTable } from './useTable';
 import { GST_RATES, variantLabelOf } from '../utils/industry';
 import { inr, fmtDate, localDateStr, financialYearRange } from '../utils/format';
-import { Field, Empty, TallyBadge, DateRange, Modal, ComboBox, toast } from './ui';
+import { Field, Empty, TallyBadge, DateRange, Modal, ComboBox, toast, undoable } from './ui';
 
 const TYPES = [
   { id: 'credit_note', label: 'Sales Return (Credit Note)', hint: 'Customer returns goods — stock comes back, customer balance reduces', roles: ['owner', 'salesperson'] },
@@ -155,16 +155,20 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
   const [cancelReason, setCancelReason] = useState('');
   const doCancel = async () => {
     if (!cancelReason.trim()) return toast.error(t('Enter a reason'));
-    try {
-      await api.cancelReturnNote(cancelling._id, cancelReason.trim());
-      toast.success(t('{no} cancelled — stock and balance corrected', { no: cancelling.noteNo }));
-      setCancelling(null);
-      setCancelReason('');
-      loadNotes();
-      onRefresh?.();
-    } catch (err) {
-      toast.error(err.message);
-    }
+    const target = cancelling;
+    const why = cancelReason.trim();
+    setCancelling(null);
+    setCancelReason('');
+    undoable(t('Cancelling {no}…', { no: target.noteNo }), async () => {
+      try {
+        await api.cancelReturnNote(target._id, why);
+        toast.success(t('{no} cancelled — stock and balance corrected', { no: target.noteNo }));
+        loadNotes();
+        onRefresh?.();
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
   };
 
   const retry = async (n) => {

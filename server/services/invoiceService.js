@@ -559,7 +559,14 @@ async function updateInvoiceOnce(id, updateInput, actor) {
 
 // ---------------------------------------------------------------- cancel
 
-async function cancelInvoice(id, reason, actor) {
+/**
+ * Cancels a bill: stock comes back, lump-sum receipts adjusted on it become advance again, and
+ * money taken AT THE COUNTER with this bill (its own receipt) is either
+ *   'refund'  → returned to the customer: that receipt is cancelled too, or
+ *   'advance' → kept as the customer's advance (only for a saved customer).
+ * Default: advance for a saved customer, refund for a walk-in.
+ */
+async function cancelInvoice(id, reason, actor, opts = {}) {
   return withStockRetry(async () => {
     const invoice = await Invoice.findById(id);
     if (!invoice) throw httpError(404, 'Invoice not found');
@@ -593,9 +600,32 @@ async function cancelInvoice(id, reason, actor) {
     invoice.tally.error = '';
 
     await job.commit();
+    const moneyResult = [];
     try {
       // Money from lump-sum receipts adjusted on this bill goes back to the buyer as advance
       await releaseFromDoc('customer', invoice, 0);
+      const counterReceipts = await VoucherEntry.find({
+        storeId: invoice.storeId, linkedInvoiceId: invoice._id, voucherType: 'Receipt', isCancelled: { $ne: true },
+        $or: [{ allocations: { $exists: false } }, { allocations: { $size: 0 } }]
+      });
+      for (const v of counterReceipts) {
+        const keep = v.partyId && (opts.moneyAction ? opts.moneyAction === 'advance' : true);
+        if (keep) {
+          v.onAccount = round2(Number(v.amount || 0));
+          v.narration = `${v.narration || ''} — bill ${invoice.invoiceNo} cancelled, kept as advance`.trim();
+        } else {
+          v.isCancelled = true;
+          v.cancelledAt = new Date();
+          v.cancelReason = `Bill ${invoice.invoiceNo} cancelled — money returned to the customer`;
+          const vSynced = Boolean(v.tally?.syncedAt) || v.tally?.status === 'synced';
+          v.tally.status = vSynced ? 'pending' : 'skipped';
+          v.tally.action = vSynced ? 'Cancel' : v.tally.action;
+          v.tally.error = '';
+        }
+        await v.save();
+        moneyResult.push({ voucherNo: v.voucherNo, amount: v.amount, action: keep ? 'advance' : 'refund' });
+        invoice.paidAmount = round2(Math.max(0, Number(invoice.paidAmount || 0) - Number(v.amount || 0)));
+      }
       await invoice.save();
     } catch (err) {
       await job.rollback();
@@ -608,8 +638,9 @@ async function cancelInvoice(id, reason, actor) {
       action: 'invoice.cancel',
       entityType: 'Invoice',
       entityId: invoice._id,
-      summary: `Cancelled ${invoice.invoiceNo}: ${invoice.cancelReason}`
+      summary: `Cancelled ${invoice.invoiceNo}: ${invoice.cancelReason}${moneyResult.map(m => `; ₹${m.amount} ${m.action === 'refund' ? 'returned' : 'kept as advance'}`).join('')}`
     });
+    invoice._moneyResult = moneyResult;
     return invoice;
   });
 }

@@ -1,4 +1,7 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
+// Bill dates, financial year (1 April) and daily backups follow Indian time even on a cloud server in UTC
+// (Render). Without this a bill made at 1 AM IST would get yesterday's date. Override with TZ if ever needed.
+process.env.TZ = process.env.TZ || 'Asia/Kolkata';
 const mongoose = require('mongoose');
 const app = require('./app');
 const { scheduleDailyBackups, BACKUP_DIR } = require('./services/backupService');

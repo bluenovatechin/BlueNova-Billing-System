@@ -22,6 +22,10 @@ router.get('/session', handle(async (req, res) => {
  * Returns a signed token the browser sends as `x-session`.
  */
 router.post('/session', handle(async (req, res) => {
+  // Retired: every person now has their own login. Use the account menu → Switch user (POST /api/auth/switch).
+  if (process.env.ALLOW_PIN_SWITCH !== 'true') {
+    throw httpError(410, 'Role PINs were replaced by personal logins. Use the account menu → Switch user; each person types their own password.');
+  }
   const { storeId, role, pin } = req.body;
   if (!VALID_ROLES.includes(role)) throw httpError(400, 'Unknown role');
   const name = String(req.body.name || '').trim().slice(0, 80) ||
@@ -50,7 +54,7 @@ router.post('/session', handle(async (req, res) => {
   // Only an Owner's login can switch roles; the new sign-in token carries the role (Owner = no limit)
   if (req.actor?.baseRole !== 'owner') throw httpError(403, 'Only an Owner login can switch roles. Staff sign in with their own account.');
   const { issueToken } = require('../services/authService');
-  const token = await issueToken(req.auth.user, role === 'owner' ? null : role, role === 'owner' ? '' : name);
+  const token = await issueToken(req.auth.user, role === 'owner' ? null : role, role === 'owner' ? '' : name, { short: req.auth.short });
   await recordAudit({ storeId, actor: { role, name }, action: 'session.start', entityType: 'Session', summary: `${name} signed in as ${role}` });
   res.json({ token, role, name });
 }));
@@ -108,7 +112,7 @@ router.post('/set-pins', requireRole('owner'), handle(async (req, res) => {
 }));
 
 // GET staff profiles (names shown in the audit log)
-router.get('/users', handle(async (req, res) => {
+router.get('/users', requireRole('owner'), handle(async (req, res) => {
   const { storeId } = req.query;
   const users = await StaffUser.find(storeId ? { storeId } : {}).select('-pinHash -passwordHash').sort({ createdAt: 1 });
   res.json(users);
@@ -143,10 +147,11 @@ router.get('/audit-logs', requireRole('owner', 'ca'), handle(async (req, res) =>
 }));
 
 // GET app / install info
-router.get('/info', handle(async (req, res) => {
+router.get('/info', requireRole('owner', 'ca'), handle(async (req, res) => {
   res.json({
     database: mongoose.connection.name,
-    backupDir: backup.BACKUP_DIR,
+    backupDir: backup.mode() === 'db' ? '' : backup.BACKUP_DIR,
+    backupMode: backup.mode(),
     autoBackup: process.env.AUTO_BACKUP !== 'off',
     host: process.env.HOST || '127.0.0.1',
     port: Number(process.env.PORT || 5000)
@@ -168,7 +173,16 @@ router.get('/backup/export', requireRole('owner', 'ca'), handle(async (req, res)
 router.get('/backup/list', requireRole('owner', 'ca'), handle(async (req, res) => {
   const store = await Store.findById(req.query.storeId);
   if (!store) throw httpError(404, 'Store not found');
-  res.json(backup.listBackups(store));
+  res.json(await backup.listBackups(store));
+}));
+
+// GET download one automatic backup kept in the database (cloud)
+router.get('/backup/saved/:id', requireRole('owner', 'ca'), handle(async (req, res) => {
+  const snap = await backup.readBackupSnapshot(req.params.id); // tenant-limited: only this business's stores
+  if (!snap) throw httpError(404, 'Backup not found');
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Disposition', `attachment; filename="${snap.name.replace(/[^\w.-]+/g, '-')}"`);
+  res.send(snap.json);
 }));
 
 // POST write a backup to the backup folder right now

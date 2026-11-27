@@ -6,7 +6,7 @@ import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import { inr, fmtDate, localDateStr, financialYearRange } from '../utils/format';
-import { Modal, Field, Empty, TallyBadge, DateRange, ComboBox, toast } from './ui';
+import { Modal, Field, Empty, TallyBadge, DateRange, ComboBox, toast, undoable } from './ui';
 import StatementModal from './StatementModal';
 
 const EXPENSE_HEADS = ['Transport & Freight', 'Electricity', 'Rent', 'Salary & Wages', 'Courier & Delivery', 'Packaging & Stationery', 'Repairs & Maintenance', 'Telephone & Internet', 'Staff Welfare', 'Indirect Expenses'];
@@ -99,14 +99,16 @@ export default function PaymentsAndExpensesScreen({ store, userRole, dataVersion
   const cancelVoucher = async (v) => {
     const why = window.prompt(t('Reason for cancelling {no}?', { no: v.voucherNo }));
     if (!why || !why.trim()) return;
-    try {
-      await api.cancelVoucher(v._id, why.trim());
-      toast.success(t('{no} cancelled', { no: v.voucherNo }));
-      load();
-      onRefresh?.();
-    } catch (err) {
-      toast.error(err.message);
-    }
+    undoable(t('Cancelling {no}…', { no: v.voucherNo }), async () => {
+      try {
+        await api.cancelVoucher(v._id, why.trim());
+        toast.success(t('{no} cancelled', { no: v.voucherNo }));
+        load();
+        onRefresh?.();
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
   };
 
   const retry = async (v) => {

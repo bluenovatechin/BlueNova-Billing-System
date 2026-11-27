@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { LogIn, UserPlus, KeyRound, Users, Trash2, ShieldCheck } from 'lucide-react';
-import { api } from '../api';
+import { api, session } from '../api';
 import { useT } from '../prefs';
-import { Modal, Field, Empty, toast } from './ui';
+import { Modal, Field, Empty, toast, PasswordInput } from './ui';
 import { fmtDateTime } from '../utils/format';
 
 const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Accountant' };
+
+/** Removes ?reset=… from the address bar (after use, or when going back to sign in). */
+export function clearResetFromUrl() {
+  if (/[?#&]reset=/.test(window.location.href)) window.history.replaceState({}, '', window.location.pathname);
+}
 
 /** Sign in / create account / forgot password / reset password. */
 export function AuthScreen({ onSignedIn, resetToken }) {
@@ -16,6 +21,7 @@ export function AuthScreen({ onSignedIn, resetToken }) {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [config, setConfig] = useState({ signup: true });
+  const [remember, setRemember] = useState(session.remember);
   useEffect(() => { api.authConfig().then(setConfig).catch(() => {}); }, []);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -31,7 +37,6 @@ export function AuthScreen({ onSignedIn, resetToken }) {
       if (mode === 'forgot') setInfo((await api.forgotPassword(f.email)).message);
       if (mode === 'reset') {
         const r = await api.resetPassword(resetToken, f.password);
-        window.history.replaceState({}, '', window.location.pathname);
         onSignedIn(r.token);
       }
     } catch (err) {
@@ -67,11 +72,18 @@ export function AuthScreen({ onSignedIn, resetToken }) {
           )}
           {mode !== 'forgot' && (
             <Field label={mode === 'login' ? t('Password') : t('New password')}>
-              <input type="password" className="form-input" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} value={f.password} onChange={set('password')} required />
+              <PasswordInput autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} value={f.password} onChange={set('password')} required showStrength={mode !== 'login'} />
             </Field>
           )}
+          {mode === 'login' && (
+            <label className="check-row">
+              <input type="checkbox" checked={remember} onChange={e => { setRemember(e.target.checked); session.setRemember(e.target.checked); }} />
+              <span>{t('Keep me signed in on this device')}</span>
+            </label>
+          )}
+          {mode === 'login' && !remember && <div className="form-hint" style={{ marginTop: -6, marginBottom: 8 }}>{t('You will be signed out when you close the browser (use this on a shared or public computer).')}</div>}
           {(mode === 'signup' || mode === 'reset') && (
-            <Field label={t('Repeat password')}><input type="password" className="form-input" autoComplete="new-password" value={f.password2} onChange={set('password2')} required /></Field>
+            <Field label={t('Repeat password')}><PasswordInput autoComplete="new-password" value={f.password2} onChange={set('password2')} required /></Field>
           )}
           <button type="submit" className="btn-action btn-blue auth-submit" disabled={busy}>
             {mode === 'signup' ? <UserPlus size={16} /> : <LogIn size={16} />} {busy ? t('Please wait…') : mode === 'forgot' ? t('Send reset link') : title}
@@ -79,7 +91,7 @@ export function AuthScreen({ onSignedIn, resetToken }) {
           <div className="auth-links">
             {mode === 'login' && <button type="button" className="link-btn" onClick={() => setMode('forgot')}>{t('Forgot password?')}</button>}
             {mode === 'login' && config.signup && <button type="button" className="link-btn" onClick={() => setMode('signup')}>{t('New here? Create an account')}</button>}
-            {mode !== 'login' && <button type="button" className="link-btn" onClick={() => { setMode('login'); setError(''); setInfo(''); }}>{t('Back to sign in')}</button>}
+            {mode !== 'login' && <button type="button" className="link-btn" onClick={() => { clearResetFromUrl(); setMode('login'); setError(''); setInfo(''); }}>{t('Back to sign in')}</button>}
           </div>
         </div>
       </form>
@@ -109,9 +121,9 @@ export function ChangePasswordModal({ onClose, onToken }) {
   return (
     <Modal title={t('Change password')} onClose={onClose} width={420}
       footer={<><button className="btn-action btn-light" onClick={onClose}>{t('Cancel')}</button><button className="btn-action btn-blue" disabled={busy} onClick={save}><KeyRound size={14} /> {t('Save')}</button></>}>
-      <Field label={t('Current password')}><input type="password" className="form-input" autoComplete="current-password" value={f.currentPassword} onChange={e => setF({ ...f, currentPassword: e.target.value })} /></Field>
-      <Field label={t('New password')} hint={t('At least 8 characters')}><input type="password" className="form-input" autoComplete="new-password" value={f.newPassword} onChange={e => setF({ ...f, newPassword: e.target.value })} /></Field>
-      <Field label={t('Repeat new password')}><input type="password" className="form-input" autoComplete="new-password" value={f.again} onChange={e => setF({ ...f, again: e.target.value })} /></Field>
+      <Field label={t('Current password')}><PasswordInput autoComplete="current-password" value={f.currentPassword} onChange={e => setF({ ...f, currentPassword: e.target.value })} /></Field>
+      <Field label={t('New password')} hint={t('At least 8 characters')}><PasswordInput showStrength autoComplete="new-password" value={f.newPassword} onChange={e => setF({ ...f, newPassword: e.target.value })} /></Field>
+      <Field label={t('Repeat new password')}><PasswordInput autoComplete="new-password" value={f.again} onChange={e => setF({ ...f, again: e.target.value })} /></Field>
     </Modal>
   );
 }
@@ -139,10 +151,26 @@ export function TeamCard() {
   const update = async (m, patch) => {
     try { await api.updateTeamMember(m._id, patch); load(); } catch (err) { toast.error(err.message); }
   };
-  const resetPw = async (m) => {
-    const pw = window.prompt(t('New password for {name} (at least 8 characters)', { name: m.name }));
-    if (!pw) return;
-    try { await api.setTeamPassword(m._id, pw); toast.success(t('Password changed. Tell {name} the new password.', { name: m.name })); } catch (err) { toast.error(err.message); }
+  // Forgotten password: the Owner sets a new one (and tells them), or emails them a reset link
+  const [pwFor, setPwFor] = useState(null);
+  const [newPw, setNewPw] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const resetPw = (m) => { setPwFor(m); setNewPw(''); };
+  const savePw = async () => {
+    setPwBusy(true);
+    try {
+      await api.setTeamPassword(pwFor._id, newPw);
+      toast.success(t('Password changed. Tell {name} the new password; they were signed out everywhere.', { name: pwFor.name }));
+      setPwFor(null);
+    } catch (err) { toast.error(err.message); } finally { setPwBusy(false); }
+  };
+  const mailReset = async () => {
+    setPwBusy(true);
+    try {
+      const r = await api.sendTeamReset(pwFor._id);
+      toast.success(t('A link to set a new password was emailed to {email}', { email: r.email }));
+      setPwFor(null);
+    } catch (err) { toast.error(err.message); } finally { setPwBusy(false); }
   };
   const remove = async (m) => {
     if (!window.confirm(t('Remove {name}? They will be signed out and cannot sign in again.', { name: m.name }))) return;
@@ -162,32 +190,43 @@ export function TeamCard() {
             {list.length === 0 && <Empty colSpan={6}>{t('Only you so far')}</Empty>}
             {list.map(m => (
               <tr key={m._id} style={m.status === 'disabled' ? { opacity: 0.55 } : undefined}>
-                <td className="strong">{m.name}{m.you && <span className="small muted"> ({t('you')})</span>}</td>
+                <td className="strong">{m.name}{m.you && <span className="small muted"> ({t('you')})</span>}{m.mainOwner && <div className="small muted">{t('Main owner')}</div>}{m.status === 'disabled' && <div className="small text-red">{t('Login disabled')}</div>}</td>
                 <td className="small">{m.email}</td>
                 <td>
-                  <select className="form-input" style={{ padding: '0.2rem 0.4rem' }} disabled={m.you} value={m.role} onChange={e => update(m, { role: e.target.value })}>
+                  <select className="form-input" style={{ padding: '0.2rem 0.4rem' }} disabled={m.you || m.mainOwner} value={m.role} onChange={e => update(m, { role: e.target.value })}>
                     {Object.entries(ROLE_LABEL).map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
                   </select>
                 </td>
                 <td className="small">{m.storeIds?.length ? stores.filter(s => m.storeIds.includes(s._id)).map(s => s.name).join(', ') : t('All stores')}</td>
                 <td className="small muted">{m.lastLoginAt ? fmtDateTime(m.lastLoginAt) : '—'}</td>
                 <td className="right nowrap">
-                  {!m.you && <button className="btn-action btn-light btn-sm" title={t('Set a new password')} onClick={() => resetPw(m)}><KeyRound size={13} /></button>}{' '}
-                  {!m.you && <button className="btn-action btn-clear btn-sm" title={t('Remove')} onClick={() => remove(m)}><Trash2 size={13} /></button>}
+                  {!m.you && !m.mainOwner && <button className="btn-action btn-light btn-sm" title={t('Forgot password? Set a new one')} onClick={() => resetPw(m)}><KeyRound size={13} /></button>}{' '}
+                  {!m.you && !m.mainOwner && <button className="btn-action btn-light btn-sm" title={m.status === 'disabled' ? t('Allow sign-in again') : t('Stop this login (keeps their history)')} onClick={() => update(m, { status: m.status === 'disabled' ? 'active' : 'disabled' })}>{m.status === 'disabled' ? t('Enable') : t('Disable')}</button>}{' '}
+                  {!m.you && !m.mainOwner && <button className="btn-action btn-clear btn-sm" title={t('Remove')} onClick={() => remove(m)}><Trash2 size={13} /></button>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="box-card-body"><div className="form-hint">{t('Each person signs in with their own email and password and sees only this business. Salesman cannot see purchase rates, settings or accounts. On a shared counter PC the Owner can also switch to Salesman with a PIN.')}</div></div>
+      <div className="box-card-body"><div className="form-hint">{t('Each person signs in with their own email and password and sees only this business. Give each person their first password yourself. On a shared counter PC use the account menu → Switch user: the next person types their own password. If someone forgets, press the key button to set a new password or email them a reset link.')}</div></div>
+      {pwFor && (
+        <Modal title={t('New password for {name}', { name: pwFor.name })} onClose={() => setPwFor(null)} width={440}
+          footer={<>
+            <button className="btn-action btn-light" disabled={pwBusy} onClick={mailReset}>{t('Email them a reset link')}</button>
+            <button className="btn-action btn-blue" disabled={pwBusy || newPw.length < 8} onClick={savePw}><KeyRound size={14} /> {t('Set password')}</button>
+          </>}>
+          <p className="small muted" style={{ marginTop: 0 }}>{t('Set a new password and tell {name}, or send a link to {email} so they choose it themselves. Either way they are signed out on every device.', { name: pwFor.name, email: pwFor.email })}</p>
+          <Field label={t('New password')} hint={t('At least 8 characters')}><PasswordInput showStrength autoFocus autoComplete="new-password" value={newPw} onChange={e => setNewPw(e.target.value)} /></Field>
+        </Modal>
+      )}
       {adding && (
         <Modal title={t('Add person')} onClose={() => setAdding(null)} width={520}
           footer={<><button className="btn-action btn-light" onClick={() => setAdding(null)}>{t('Cancel')}</button><button className="btn-action btn-blue" onClick={save}><UserPlus size={14} /> {t('Add')}</button></>}>
           <div className="form-grid g2">
             <Field label={t('Name')}><input className="form-input" autoFocus value={adding.name} onChange={e => setAdding({ ...adding, name: e.target.value })} /></Field>
             <Field label={t('Email (their login)')}><input type="email" className="form-input" value={adding.email} onChange={e => setAdding({ ...adding, email: e.target.value })} /></Field>
-            <Field label={t('First password')} hint={t('Give it to them; they can change it after signing in')}><input className="form-input" value={adding.password} onChange={e => setAdding({ ...adding, password: e.target.value })} /></Field>
+            <Field label={t('First password')} hint={t('Give it to them; they can change it after signing in')}><PasswordInput showStrength autoComplete="new-password" value={adding.password} onChange={e => setAdding({ ...adding, password: e.target.value })} /></Field>
             <Field label={t('Role')}>
               <select className="form-input" value={adding.role} onChange={e => setAdding({ ...adding, role: e.target.value })}>
                 {Object.entries(ROLE_LABEL).map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}

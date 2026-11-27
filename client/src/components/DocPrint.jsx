@@ -1,4 +1,5 @@
 import React from 'react';
+import StoreImg from './StoreImg';
 import { Printer, X } from 'lucide-react';
 import { numberToWordsINR } from '../utils/words';
 import { printKit } from '../utils/printFormat';
@@ -55,7 +56,7 @@ export function DocPrint({ kind, doc, store, preview = false }) {
       {/* header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', background: headerBg, borderBottom: `2px solid ${accent}`, padding: '0.6rem', margin: '-1rem -1rem 0.75rem' }}>
         <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
-          {on('showLogo') && store.logoUrl && <img src={store.logoUrl} alt="" style={{ width: 50, height: 50, objectFit: 'contain' }} />}
+          {on('showLogo') && store.logoUrl && <StoreImg src={store.logoUrl} alt="" style={{ width: 50, height: 50, objectFit: 'contain' }} />}
           <div>
             <div style={{ fontSize: '1.15rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{store.name}</div>
             {cfg.tagline && <div style={{ fontStyle: 'italic', color: '#475569' }}>{cfg.tagline}</div>}
@@ -158,8 +159,8 @@ export function DocPrint({ kind, doc, store, preview = false }) {
           <div style={{ textAlign: 'right' }}>
             <div>{L('For')} <strong>{store.name}</strong></div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 6, minHeight: 40 }}>
-              {cfg.stampUrl && <img src={cfg.stampUrl} alt="" style={{ height: 42, maxWidth: 90, objectFit: 'contain' }} />}
-              {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="" style={{ height: 34, maxWidth: 120, objectFit: 'contain' }} />}
+              {cfg.stampUrl && <StoreImg src={cfg.stampUrl} alt="" style={{ height: 42, maxWidth: 90, objectFit: 'contain' }} />}
+              {cfg.signatureUrl && <StoreImg src={cfg.signatureUrl} alt="" style={{ height: 34, maxWidth: 120, objectFit: 'contain' }} />}
             </div>
             <div>{L('Authorised Signatory')}</div>
           </div>
