@@ -91,9 +91,10 @@ router.get('/pending', async (req, res) => {
         $and: [tallyFilter, { $or: [{ isCancelled: false }, { isCancelled: true, 'tally.action': 'Cancel' }] }]
       }).sort({ date: 1, invoiceNo: 1 }).limit(limit);
 
-      const purchaseBills = await PurchaseBill.find(tallyFilter).sort({ date: 1 }).limit(limit);
-      const returnNotes = await ReturnNote.find({ ...tallyFilter, noteType: { $in: ['credit_note', 'debit_note'] } }).sort({ date: 1 }).limit(limit);
-      const voucherEntries = await VoucherEntry.find(tallyFilter).sort({ date: 1 }).limit(limit);
+      const liveOrCancel = { $or: [{ isCancelled: { $ne: true } }, { isCancelled: true, 'tally.action': 'Cancel' }] };
+      const purchaseBills = await PurchaseBill.find({ $and: [tallyFilter, liveOrCancel] }).sort({ date: 1 }).limit(limit);
+      const returnNotes = await ReturnNote.find({ $and: [tallyFilter, liveOrCancel, { noteType: { $in: ['credit_note', 'debit_note'] } }] }).sort({ date: 1 }).limit(limit);
+      const voucherEntries = await VoucherEntry.find({ $and: [tallyFilter, liveOrCancel] }).sort({ date: 1 }).limit(limit);
 
       if (invoices.length || purchaseBills.length || returnNotes.length || voucherEntries.length) {
         out.push({

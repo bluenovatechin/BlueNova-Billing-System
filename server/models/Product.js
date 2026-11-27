@@ -41,6 +41,21 @@ const productSchema = new mongoose.Schema({
     qty: { type: Number, default: 0 }
   }],
 
+  // Expiry / breakage stock: returned-expired or broken goods kept apart from saleable stock
+  // (never sold, never counted in currentStock) until it goes back to the company or is written off
+  damagedStock: { type: Number, default: 0 },
+  damagedBatches: [{
+    batchNo: { type: String, required: true, trim: true, uppercase: true },
+    expiryDate: { type: String, default: '', trim: true },
+    mrp: { type: Number, default: 0, min: 0 },
+    purchaseRate: { type: Number, default: 0, min: 0 },
+    saleRate: { type: Number, default: 0, min: 0 },
+    qty: { type: Number, default: 0 }
+  }],
+
+  // The store's own extra fields: { "<key>": "value" }
+  customFields: { type: mongoose.Schema.Types.Mixed, default: {} },
+
   // Pharma / Industry specific metadata
   composition: { type: String, default: '', trim: true },
   drugCategory: { type: String, default: '', trim: true },

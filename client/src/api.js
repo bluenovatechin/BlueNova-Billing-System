@@ -98,6 +98,23 @@ export const api = {
   getStore: (id) => fetchJson(`/stores/${id}`),
   createStore: (data) => post('/stores', data),
   updateStore: (id, data) => put(`/stores/${id}`, data),
+  uploadStoreImage: (id, kind, dataUrl) => post(`/stores/${id}/assets/${kind}`, { dataUrl }),
+  removeStoreImage: (id, kind) => del(`/stores/${id}/assets/${kind}`),
+  exportSettings: (id) => fetchJson(`/stores/${id}/settings-export`),
+  importSettings: (id, file) => post(`/stores/${id}/settings-import`, file),
+  getInvoiceNumbering: (id) => fetchJson(`/stores/${id}/invoice-number`),
+  setNextInvoiceNumber: (id, nextNumber) => post(`/stores/${id}/invoice-number`, { nextNumber }),
+
+  // Suppliers
+  getSuppliers: (storeId) => fetchJson(`/suppliers?${qs({ storeId })}`),
+  createSupplier: (data) => post('/suppliers', data),
+  updateSupplier: (id, data) => put(`/suppliers/${id}`, data),
+  deleteSupplier: (id) => del(`/suppliers/${id}`),
+
+  // Excel import / export
+  importData: (entity, data) => post(`/data/import/${entity}`, data),
+  exportData: (entity, storeId) => download(`/data/export/${entity}?${qs({ storeId })}`, `bluenova-${entity}.xlsx`),
+  downloadTemplate: (entity, storeId) => download(`/data/template/${entity}?${qs({ storeId })}`, `bluenova-${entity}-template.xlsx`),
 
   // Customers
   getCustomers: (storeId) => fetchJson(`/customers?${qs({ storeId })}`),
@@ -142,20 +159,32 @@ export const api = {
   // Purchases
   getPurchaseBills: (storeId, query = {}) => fetchJson(`/purchases?${qs({ storeId, ...query })}`),
   createPurchaseBill: (data) => post('/purchases', data),
+  updatePurchaseBill: (id, data) => put(`/purchases/${id}`, data),
+  cancelPurchaseBill: (id, reason) => post(`/purchases/${id}/cancel`, { reason }),
   retryPurchaseBill: (id) => post(`/purchases/${id}/retry`),
 
   // Returns
   getReturnNotes: (storeId, query = {}) => fetchJson(`/returns?${qs({ storeId, ...query })}`),
   createReturnNote: (data) => post('/returns', data),
+  cancelReturnNote: (id, reason) => post(`/returns/${id}/cancel`, { reason }),
   retryReturnNote: (id) => post(`/returns/${id}/retry`),
 
   // Vouchers
   getVouchers: (storeId, query = {}) => fetchJson(`/vouchers?${qs({ storeId, ...query })}`),
   createVoucher: (data) => post('/vouchers', data),
+  cancelVoucher: (id, reason) => post(`/vouchers/${id}/cancel`, { reason }),
   retryVoucher: (id) => post(`/vouchers/${id}/retry`),
 
   // Reports
   getOutstandingReport: (storeId) => fetchJson(`/reports/outstanding?${qs({ storeId })}`),
+  getExpiryReport: (storeId, months) => fetchJson(`/reports/expiry?${qs({ storeId, months })}`),
+  moveExpiredStock: (storeId) => post('/products/move-expired', { storeId }),
+  transferStock: (id, data) => post(`/products/${id}/transfer`, data),
+  getPartyBalances: (storeId, partyType) => fetchJson(`/accounts/balances?${qs({ storeId, partyType })}`),
+  getPartyBalance: (storeId, partyType, partyId) => fetchJson(`/accounts/balance?${qs({ storeId, partyType, partyId })}`),
+  getStatement: (storeId, partyType, partyId, range = {}) => fetchJson(`/accounts/statement?${qs({ storeId, partyType, partyId, ...range })}`),
+  getAllocationPreview: (storeId, partyType, partyId, amount) => fetchJson(`/accounts/allocation-preview?${qs({ storeId, partyType, partyId, amount })}`),
+  applyAdvance: (storeId, partyType, partyId) => post('/accounts/apply-advance', { storeId, partyType, partyId }),
   getGstReport: (storeId, from, to) => fetchJson(`/reports/gst?${qs({ storeId, from, to })}`),
   getScheduleHReport: (storeId, from, to) => fetchJson(`/reports/schedule-h?${qs({ storeId, from, to })}`),
   getMarginsReport: (storeId, from, to) => fetchJson(`/reports/margins?${qs({ storeId, from, to })}`),

@@ -32,6 +32,8 @@ function snapshot(prod) {
     currentStock: prod.currentStock,
     batches: plain(prod.batches),
     variants: plain(prod.variants),
+    damagedBatches: plain(prod.damagedBatches),
+    damagedStock: prod.damagedStock || 0,
     batchNo: prod.batchNo,
     expiryDate: prod.expiryDate,
     exportDate: prod.exportDate,
@@ -65,6 +67,53 @@ function insufficient(prod, available, requested, label) {
 }
 
 /**
+ * Movement in the separate expiry / breakage stock (opts.bucket === 'damaged').
+ * Never goes below zero; outward takes the named batch, else the earliest expiry first.
+ */
+function applyDamagedMovement(prod, delta, opts = {}) {
+  const qty = Math.abs(Number(delta || 0));
+  const out = delta < 0;
+  const batches = plain(prod.damagedBatches);
+  const wanted = String(opts.batchNo || '').trim().toUpperCase();
+  const allocations = [];
+  if (!out) {
+    const name = wanted || 'MAIN';
+    let b = batches.find(x => String(x.batchNo).toUpperCase() === name);
+    if (!b) {
+      b = { batchNo: name, expiryDate: opts.expiryDate || '', mrp: 0, purchaseRate: 0, saleRate: 0, qty: 0 };
+      batches.push(b);
+    }
+    b.qty = r4(Number(b.qty || 0) + qty);
+    if (!b.expiryDate && opts.expiryDate) b.expiryDate = opts.expiryDate;
+    if (Number(opts.mrp) > 0) b.mrp = Number(opts.mrp);
+    if (Number(opts.purchaseRate) > 0) b.purchaseRate = Number(opts.purchaseRate);
+    if (Number(opts.saleRate) > 0) b.saleRate = Number(opts.saleRate);
+    allocations.push({ batchNo: name, expiryDate: b.expiryDate, qty });
+  } else {
+    const pool = wanted
+      ? batches.filter(x => String(x.batchNo).toUpperCase() === wanted)
+      : sortBatchesFefo(batches);
+    const have = pool.reduce((t, x) => t + Math.max(0, Number(x.qty || 0)), 0);
+    if (have < qty - 0.00005) {
+      throw httpError(409, `Only ${r4(have)} of "${prod.name}"${wanted ? ` batch ${wanted}` : ''} is in expiry / breakage stock, so ${r4(qty)} cannot be taken out.`);
+    }
+    let left = qty;
+    for (const b of pool) {
+      if (left <= 0) break;
+      const take = Math.min(left, Math.max(0, Number(b.qty || 0)));
+      if (!take) continue;
+      const real = batches.find(x => x.batchNo === b.batchNo);
+      real.qty = r4(Number(real.qty || 0) - take);
+      left = r4(left - take);
+      allocations.push({ batchNo: real.batchNo, expiryDate: real.expiryDate, qty: take, mrp: real.mrp, purchaseRate: real.purchaseRate, saleRate: real.saleRate });
+    }
+  }
+  prod.damagedBatches = batches.filter(b => Number(b.qty || 0) > 0);
+  prod.damagedStock = r4(prod.damagedBatches.reduce((t, b) => t + Number(b.qty || 0), 0));
+  return { allocations };
+}
+
+/**
  * Applies one movement to an in-memory product document.
  * @param {object} prod      Product mongoose doc (or plain object in unit tests)
  * @param {number} delta     +qty in, -qty out
@@ -75,6 +124,7 @@ function insufficient(prod, available, requested, label) {
 function applyMovement(prod, delta, opts = {}) {
   const qty = Math.abs(Number(delta || 0));
   if (!qty) return { allocations: [] };
+  if (opts.bucket === 'damaged') return applyDamagedMovement(prod, delta, opts);
   const out = delta < 0;
   const allowNegative = Boolean(opts.allowNegative);
   const hasVariants = Array.isArray(prod.variants) && prod.variants.length > 0;
@@ -129,6 +179,22 @@ function applyMovement(prod, delta, opts = {}) {
         parked = batches.filter(b => isExpired(b.expiryDate));
         pool = batches.filter(b => !isExpired(b.expiryDate));
         if (pool.length === 0) pool = [{ batchNo: preferred || 'MAIN', expiryDate: '', qty: 0 }];
+      }
+      if (opts.exactBatch && preferred) {
+        // Undoing a purchase / return: the stock must come out of that very batch
+        const exact = batches.find(b => String(b.batchNo).toUpperCase() === preferred);
+        const have = exact ? Number(exact.qty || 0) : 0;
+        if (!allowNegative && have < qty) {
+          throw httpError(409, `Only ${r4(have)} of "${prod.name}" batch ${preferred} is left (the rest was already sold or returned), so ${r4(qty)} cannot be taken back.`);
+        }
+        pool = exact ? [exact] : [{ batchNo: preferred, expiryDate: '', qty: 0 }];
+        const others = batches.filter(b => String(b.batchNo).toUpperCase() !== preferred);
+        const res1 = allocateBatchesFefo(pool, qty, preferred, { allowNegative: true });
+        batches = sortBatchesFefo([...res1.updatedBatches, ...others]);
+        prod.batches = batches;
+        prod.currentStock = r4(batches.reduce((s, b) => s + Number(b.qty || 0), 0));
+        refreshActiveBatch(prod);
+        return { allocations: res1.allocations };
       }
       const res = allocateBatchesFefo(pool, qty, preferred, { allowNegative });
       if (res.shortfall > 0) {
@@ -220,8 +286,11 @@ class StockBatchJob {
       allowNegative: info.allowNegative ?? this.allowNegative,
       blockExpired: info.sale ? this.blockExpired : false
     });
-    if (delta < 0) doc.exportDate = this.date;
-    else doc.importDate = this.date;
+    const damaged = info.bucket === 'damaged';
+    if (!damaged) {
+      if (delta < 0) doc.exportDate = this.date;
+      else doc.importDate = this.date;
+    }
 
     const batchText = allocations.filter(a => a.batchNo).map(a => a.batchNo).join(', ') || info.batchNo || '';
     this.ledger.push({
@@ -233,8 +302,9 @@ class StockBatchJob {
       variantLabel: info.variantLabel || '',
       type: info.type,
       reference: info.reference || this.reference,
+      bucket: damaged ? 'damaged' : 'saleable',
       qtyChange: r4(delta),
-      balance: r4(doc.currentStock),
+      balance: r4(damaged ? doc.damagedStock : doc.currentStock),
       note: info.note || '',
       actorName: this.actor?.name || ''
     });

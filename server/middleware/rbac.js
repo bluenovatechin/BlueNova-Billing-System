@@ -198,6 +198,13 @@ function sanitizeProductForRole(productObj, role) {
       return bc;
     });
   }
+  if (Array.isArray(copy.damagedBatches)) {
+    copy.damagedBatches = copy.damagedBatches.map(b => {
+      const bc = { ...b };
+      delete bc.purchaseRate;
+      return bc;
+    });
+  }
   if (Array.isArray(copy.variants)) {
     copy.variants = copy.variants.map(v => {
       const vc = { ...v };

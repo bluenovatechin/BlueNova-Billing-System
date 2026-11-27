@@ -14,6 +14,7 @@ const {
   calculateGstInvoice,
   getFinancialYear,
   formatInvoiceNumber,
+  formatStoreInvoiceNumber,
   validateGSTIN,
   resolveStateCode,
   supplyTypeFromTaxSystem,
@@ -23,6 +24,8 @@ const { getProfile } = require('../../shared/industry');
 const { StockBatchJob, withStockRetry } = require('./stockService');
 const { httpError, documentDate } = require('../utils/http');
 const { recordAudit } = require('../middleware/rbac');
+const { releaseFromDoc, computeBalances } = require('./accountService');
+const { docPrefix } = require('../utils/docNumbers');
 
 const dbReady = () => mongoose.connection.readyState === 1;
 const INSTANT_MODES = ['cash', 'upi', 'card'];
@@ -66,7 +69,8 @@ async function resolveCustomer(store, input) {
       state: customer.state,
       stateCode: customer.stateCode || resolveStateCode(customer.state),
       gstin: customer.gstin || '',
-      dlNumber: customer.dlNumber || ''
+      dlNumber: customer.dlNumber || '',
+      customFields: customer.customFields || {}
     };
   }
 
@@ -107,6 +111,7 @@ async function prepareLines(store, rawLines, { loadProduct } = {}) {
       if (blank(line.gstRate)) line.gstRate = product.gstRate;
       if (line.taxInclusive === undefined) line.taxInclusive = Boolean(product.taxInclusive);
       line.composition = product.composition || '';
+      line.customFields = product.customFields || {};
       line.drugCategory = product.drugCategory || '';
     }
     line.name = String(line.name || '').trim();
@@ -127,14 +132,97 @@ async function prepareLines(store, rawLines, { loadProduct } = {}) {
     if (line.rate < 0) throw httpError(400, `Line ${n} (${line.name}): rate cannot be negative`);
 
     const discountPercent = Number(line.discountPercent ?? line.diPercent ?? 0);
+    const schemePercent = Number(line.schemePercent || 0);
     if (discountPercent < 0 || discountPercent > 100) throw httpError(400, `Line ${n} (${line.name}): discount % must be between 0 and 100`);
+    if (schemePercent < 0 || schemePercent > 100) throw httpError(400, `Line ${n} (${line.name}): scheme % must be between 0 and 100`);
     line.discountPercent = discountPercent;
-    line.discount = discountPercent > 0
-      ? round2(line.qty * line.rate * (discountPercent / 100))
-      : round2(Number(line.discount || 0));
+    line.schemePercent = schemePercent;
+    line.discount = lineDiscount(line);
     delete line.diPercent;
     delete line._id;
     out.push({ line, product });
+  }
+  return out;
+}
+
+/** Scheme % and discount % are applied one after the other (Net Rate = Rate x (1-Sch%) x (1-Di%)). */
+function lineDiscount(line) {
+  const sch = Number(line.schemePercent || 0);
+  const di = Number(line.discountPercent || 0);
+  if (sch > 0 || di > 0) {
+    const kept = (1 - sch / 100) * (1 - di / 100);
+    return round2(Number(line.qty) * Number(line.rate) * (1 - kept));
+  }
+  return round2(Number(line.discount || 0));
+}
+
+/**
+ * Takes stock out for each bill line and returns the final bill lines.
+ * Pharma rule: a line that is served from more than one batch is split into one line per
+ * batch, each with its own batch number, expiry and MRP (and the batch's sale rate for
+ * the extra batches), so the printed bill and later returns are batch-exact.
+ */
+function takeStockForLines(job, prepared, info) {
+  const out = [];
+  for (const { line, product } of prepared) {
+    if (!product) {
+      out.push(line);
+      continue;
+    }
+    const explicitDiscount = !(Number(line.schemePercent) > 0 || Number(line.discountPercent) > 0) ? Number(line.discount || 0) : 0;
+    const allocations = job.move(product, -(line.qty + line.free), {
+      ...info,
+      batchNo: line.batchNo,
+      variantLabel: line.variantLabel,
+      sale: true
+    });
+    const withBatch = allocations.filter(a => a.batchNo);
+    const batchOf = (no) => (product.batches || []).find(b => String(b.batchNo).toUpperCase() === String(no).toUpperCase());
+
+    if (withBatch.length <= 1) {
+      const a = withBatch[0];
+      line.batchAllocations = a ? [{ batchNo: a.batchNo, expiryDate: a.expiryDate || '', qty: a.qty }] : [];
+      if (a) {
+        line.batchNo = a.batchNo;
+        line.expiryDate = a.expiryDate || line.expiryDate || '';
+        const b = batchOf(a.batchNo);
+        if (b && Number(b.mrp) > 0 && !(Number(line.mrp) > 0)) line.mrp = Number(b.mrp);
+      }
+      out.push(line);
+      continue;
+    }
+
+    let remainingQty = line.qty;
+    const parts = [];
+    for (const [k, a] of withBatch.entries()) {
+      const takeQty = Math.min(a.qty, remainingQty);
+      remainingQty = Math.round((remainingQty - takeQty) * 10000) / 10000;
+      const takeFree = Math.round((a.qty - takeQty) * 10000) / 10000;
+      const alloc = { batchNo: a.batchNo, expiryDate: a.expiryDate || '', qty: a.qty };
+      if (takeQty <= 0 && parts.length) {
+        // only free goods spilled into this batch: keep them on the previous line
+        const last = parts[parts.length - 1];
+        last.free = Math.round((last.free + takeFree) * 10000) / 10000;
+        last.batchAllocations.push(alloc);
+        continue;
+      }
+      const b = batchOf(a.batchNo);
+      const part = {
+        ...line,
+        qty: takeQty,
+        free: takeFree,
+        batchNo: a.batchNo,
+        expiryDate: a.expiryDate || '',
+        batchAllocations: [alloc]
+      };
+      if (b && Number(b.mrp) > 0) part.mrp = Number(b.mrp);
+      if (k > 0 && b && Number(b.saleRate) > 0) part.rate = Number(b.saleRate);
+      parts.push(part);
+    }
+    for (const p of parts) {
+      p.discount = explicitDiscount ? round2(explicitDiscount * (p.qty / line.qty)) : lineDiscount(p);
+    }
+    out.push(...parts);
   }
   return out;
 }
@@ -209,7 +297,7 @@ async function peekNextInvoiceNumber(storeId, dateInput) {
   if (!store) throw httpError(404, 'Store not found');
   const fy = getFinancialYear(dateInput ? documentDate(dateInput) : new Date());
   const counter = await Counter.findOne({ storeId, financialYear: fy });
-  return formatInvoiceNumber(store.invoicePrefix, fy, (counter?.seq || 0) + 1);
+  return formatStoreInvoiceNumber(store, fy, (counter?.seq || 0) + 1);
 }
 
 // ---------------------------------------------------------------- create
@@ -241,21 +329,7 @@ async function createInvoiceOnce(invoiceInput) {
     blockExpired: Boolean(profile.features.expiry)
   });
   const prepared = await prepareLines(store, invoiceInput.lines, { loadProduct: (id) => job.load(id) });
-  for (const { line, product } of stockLines(prepared)) {
-    const allocations = job.move(product, -(line.qty + line.free), {
-      type: 'Sales Invoice',
-      batchNo: line.batchNo,
-      variantLabel: line.variantLabel,
-      sale: true,
-      note: `Sold to ${details.name}`
-    });
-    line.batchAllocations = allocations.filter(a => a.batchNo).map(a => ({ batchNo: a.batchNo, expiryDate: a.expiryDate || '', qty: a.qty }));
-    if (!line.batchNo && line.batchAllocations.length) {
-      line.batchNo = line.batchAllocations.map(a => a.batchNo).join(', ');
-      line.expiryDate = line.batchAllocations[0].expiryDate || line.expiryDate || '';
-    }
-  }
-  const lines = prepared.map(p => p.line);
+  const lines = takeStockForLines(job, prepared, { type: 'Sales Invoice', note: `Sold to ${details.name}` });
 
   // 2. GST
   const { gst, totals } = computeTotals(store, details, lines, taxSystem);
@@ -263,6 +337,17 @@ async function createInvoiceOnce(invoiceInput) {
   const { paidAmount, paymentStatus } = paymentFigures(totals.grandTotal, mode, invoiceInput.paidNow);
   // "Cash" bill where nothing was actually received is a credit (udhaar) bill
   if (paidAmount === 0 && mode !== 'credit') mode = 'credit';
+
+  // Credit limit. Settings decide warn (screen asks) or block (only the Owner can override).
+  const unpaid = round2(totals.grandTotal - paidAmount);
+  if (customer && Number(customer.creditLimit) > 0 && unpaid > 0.5 && store.creditLimitAction === 'block'
+    && !(invoiceInput.overrideCreditLimit && actor?.role === 'owner')) {
+    const bal = (await computeBalances(storeId, 'customer', customer._id)).get(String(customer._id));
+    const after = round2((bal?.balance || 0) + unpaid);
+    if (after > Number(customer.creditLimit) + 0.5) {
+      throw httpError(409, `Credit limit crossed: ${customer.name} would owe ₹${after} (limit ₹${customer.creditLimit}). Take payment, or ask the Owner to allow it.`);
+    }
+  }
 
   const settledInSaleVoucher = details.walkIn && paymentStatus === 'paid' && mode !== 'credit';
   const tallyPartyLedger = settledInSaleVoucher
@@ -275,7 +360,7 @@ async function createInvoiceOnce(invoiceInput) {
     { $inc: { seq: 1 } },
     { new: true, upsert: true }
   );
-  const invoiceNo = formatInvoiceNumber(store.invoicePrefix, financialYear, counter.seq);
+  const invoiceNo = formatStoreInvoiceNumber(store, financialYear, counter.seq);
   job.setReference(invoiceNo);
 
   let invoiceSaved = null;
@@ -290,7 +375,7 @@ async function createInvoiceOnce(invoiceInput) {
       invoiceNo,
       financialYear,
       date: invoiceDate,
-      dueDate: dueDate ? documentDate(dueDate) : new Date(invoiceDate.getTime() + 21 * 24 * 60 * 60 * 1000),
+      dueDate: dueDate ? documentDate(dueDate) : new Date(invoiceDate.getTime() + (Number(customer?.creditDays) > 0 ? Number(customer.creditDays) : (store.billDefaults?.dueDays ?? 21)) * 24 * 60 * 60 * 1000),
       transporterName: transporterName || 'DIRECT',
       lrNumber: lrNumber || '',
       lrDate: lrDate || '',
@@ -307,6 +392,7 @@ async function createInvoiceOnce(invoiceInput) {
       customerStateCode: details.stateCode,
       customerGstin: details.gstin,
       customerDlNumber: details.dlNumber,
+      customerCustomFields: details.customFields || {},
       lines: gst.lines,
       totals,
       paymentMode: mode,
@@ -331,12 +417,13 @@ async function createInvoiceOnce(invoiceInput) {
       );
       const vch = new VoucherEntry({
         storeId,
-        voucherNo: formatInvoiceNumber('REC', financialYear, recCounter.seq),
+        voucherNo: formatInvoiceNumber(docPrefix(store, 'receipt'), financialYear, recCounter.seq),
         voucherType: 'Receipt',
         financialYear,
         date: invoiceDate,
         partyName: details.name,
         partyId: customer?._id,
+        partyType: customer ? 'customer' : '',
         paymentMode: mode === 'credit' ? 'cash' : mode,
         narration: `Received at billing against ${invoiceNo}`,
         amount: paidAmount,
@@ -433,27 +520,15 @@ async function updateInvoiceOnce(id, updateInput, actor) {
       });
     }
     const prepared = await prepareLines(store, updateInput.lines, { loadProduct: (pid) => job.load(pid) });
-    for (const { line, product } of stockLines(prepared)) {
-      const allocations = job.move(product, -(line.qty + line.free), {
-        type: 'Invoice Edited',
-        batchNo: line.batchNo,
-        variantLabel: line.variantLabel,
-        sale: true,
-        note: 'Edit: new quantity'
-      });
-      line.batchAllocations = allocations.filter(a => a.batchNo).map(a => ({ batchNo: a.batchNo, expiryDate: a.expiryDate || '', qty: a.qty }));
-      if (line.batchAllocations.length) {
-        line.batchNo = line.batchAllocations.map(a => a.batchNo).join(', ');
-        line.expiryDate = line.batchAllocations[0].expiryDate || line.expiryDate || '';
-      }
-    }
-    lines = prepared.map(p => p.line);
+    lines = takeStockForLines(job, prepared, { type: 'Invoice Edited', note: 'Edit: new quantity' });
   }
 
   const { gst, totals } = computeTotals(store, details, lines, invoice.taxSystem);
   invoice.lines = gst.lines;
   invoice.totals = totals;
   invoice.isInterState = gst.isInterState;
+  // Bill total went down below what lump-sum receipts had put on it: the extra goes back as advance
+  await releaseFromDoc('customer', invoice, totals.grandTotal - Number(invoice.creditedAmount || 0));
   const paid = Number(invoice.paidAmount || 0) + Number(invoice.creditedAmount || 0);
   invoice.paymentStatus = paid >= totals.grandTotal - 0.5 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
   invoice.updatedBy = actor?.name || '';
@@ -519,6 +594,8 @@ async function cancelInvoice(id, reason, actor) {
 
     await job.commit();
     try {
+      // Money from lump-sum receipts adjusted on this bill goes back to the buyer as advance
+      await releaseFromDoc('customer', invoice, 0);
       await invoice.save();
     } catch (err) {
       await job.rollback();

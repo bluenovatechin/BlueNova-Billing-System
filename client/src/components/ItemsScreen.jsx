@@ -3,6 +3,7 @@ import { Plus, Search, Trash2, Edit2, Package, AlertTriangle, Clock, IndianRupee
 import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
+import ExcelTools from './ExcelTools';
 import { GST_RATES, variantLabelOf, daysToExpiry } from '../utils/industry';
 import { inr, qty as fmtQty, localDateStr } from '../utils/format';
 import { Modal, Field, Empty, toast } from './ui';
@@ -15,7 +16,7 @@ function blankForm(profile) {
     manufacturer: '', packSize: '', composition: '', drugCategory: profile.drugCategories[0] || '', sku: '', barcode: '',
     mrp: '', purchaseRate: '', price: '', taxInclusive: false, minStock: profile.defaults.minStock,
     rackLocation: '', storageCondition: '', warrantyMonths: '', status: 'active',
-    currentStock: '', batchNo: '', expiryDate: '', variants: []
+    currentStock: '', batchNo: '', expiryDate: '', variants: [], customFields: {}
   };
 }
 
@@ -83,7 +84,8 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
       ...p,
       mrp: p.mrp ?? '', purchaseRate: p.purchaseRate ?? '', price: p.price ?? '',
       warrantyMonths: p.warrantyMonths || '',
-      variants: (p.variants || []).map(v => ({ ...v }))
+      variants: (p.variants || []).map(v => ({ ...v })),
+      customFields: { ...(p.customFields || {}) }
     });
     setEditing(p);
   };
@@ -120,7 +122,8 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
         ...(f.drugCategory ? { drugCategory: form.drugCategory } : {}),
         ...(f.storage ? { storageCondition: form.storageCondition } : {}),
         ...(f.warranty ? { warrantyMonths: Number(form.warrantyMonths || 0) } : {}),
-        ...(f.variants ? { variants: form.variants.filter(v => v.size || v.color) } : {})
+        ...(f.variants ? { variants: form.variants.filter(v => v.size || v.color) } : {}),
+        ...((store.customFields?.items || []).length ? { customFields: form.customFields || {} } : {})
       };
       if (editing === 'new') {
         Object.assign(payload, {
@@ -204,7 +207,10 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
           <h1 className="page-title">{t(profile.itemsTitle)}</h1>
           <p className="page-subtitle">{t('Item master, rates, GST and live stock. Stock moves only through bills, purchases, returns and logged adjustments.')}</p>
         </div>
-        <button className="btn-action btn-blue" onClick={openNew}><Plus size={15} /> {t('Add {item}', { item: t(profile.itemSingular) })}</button>
+        <div className="toolbar-group">
+          <ExcelTools entity="items" store={store} userRole={userRole} onDone={onRefresh} />
+          <button className="btn-action btn-blue" onClick={openNew}><Plus size={15} /> {t('Add {item}', { item: t(profile.itemSingular) })}</button>
+        </div>
       </div>
 
       <div className="kpi-grid" style={{ marginBottom: '1.25rem' }}>
@@ -252,6 +258,19 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
             ].map(([id, label]) => (
               <button key={id} className={`btn-action btn-sm ${filter === id ? 'btn-blue' : 'btn-light'}`} onClick={() => setFilter(id)}>{label}</button>
             ))}
+            {isOwner && filter === 'inactive' && counts.inactive > 0 && (
+              <button className="btn-action btn-light btn-sm" onClick={async () => {
+                if (!window.confirm(t('Make all {n} inactive items active again?', { n: counts.inactive }))) return;
+                try {
+                  for (const p of products.filter(x => x.status === 'inactive')) await api.updateProduct(p._id, { status: 'active' });
+                  toast.success(t('{n} items are active again', { n: counts.inactive }));
+                  setFilter('all');
+                  onRefresh?.();
+                } catch (err) {
+                  toast.error(err.message);
+                }
+              }}>{t('Reactivate all')}</button>
+            )}
             {f.drugCategory && (
               <select className="form-input" style={{ width: 'auto' }} value={category} onChange={e => setCategory(e.target.value)}>
                 <option value="all">{t('All categories')}</option>
@@ -279,7 +298,13 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
               </tr>
             </thead>
             <tbody>
-              {list.length === 0 && <Empty colSpan={11}>{t('Nothing matches. Click “{btn}”.', { btn: t('Add {item}', { item: t(profile.itemSingular) }) })}</Empty>}
+              {list.length === 0 && (
+                <Empty colSpan={11}>
+                  {filter === 'all' && !search.trim() && counts.inactive > 0
+                    ? <>{t('{n} items are inactive (deleted earlier), so they are hidden here.', { n: counts.inactive })}{' '}<button type="button" className="link-btn" onClick={() => setFilter('inactive')}>{t('Show inactive items')}</button></>
+                    : t('Nothing matches. Click “{btn}”.', { btn: t('Add {item}', { item: t(profile.itemSingular) }) })}
+                </Empty>
+              )}
               {tbl.pageRows.map(p => {
                 const low = Number(p.currentStock) <= Number(p.minStock || 0);
                 const exp = expiryBadge(p.expiryDate, alertDays);
@@ -314,6 +339,7 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
                       {f.rack && <td className="small">{p.rackLocation || '—'}{f.storage && p.storageCondition ? <div className="muted">{p.storageCondition}</div> : null}</td>}
                       <td className="right">
                         <div className={`strong ${low ? 'text-amber' : ''}`} style={{ fontSize: '0.95rem' }}>{fmtQty(p.currentStock)}</div>
+                        {Number(p.damagedStock) > 0 && <div className="small text-red" title={t('Expired / broken, kept apart from saleable stock')}>+{fmtQty(p.damagedStock)} {t('expiry stock')}</div>}
                         <div className="small muted">{low ? t('LOW') : `${t('min')} ${p.minStock || 0}`} {p.unit}</div>
                       </td>
                       <td className="right small">
@@ -449,6 +475,11 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
               <Field label={t('Low-stock alert at')}><input type="number" min="0" className="form-input" value={form.minStock} onChange={e => set('minStock', e.target.value)} /></Field>
               {f.rack && <Field label={t('Rack / location')}><input className="form-input" value={form.rackLocation} onChange={e => set('rackLocation', e.target.value)} /></Field>}
               {f.storage && <Field label={t('Storage condition')}><input className="form-input" value={form.storageCondition} onChange={e => set('storageCondition', e.target.value)} placeholder={t('e.g. Below 25°C')} /></Field>}
+              {(store.customFields?.items || []).map(cf => (
+                <Field key={cf.key} label={cf.label}>
+                  <input className="form-input" maxLength={100} value={form.customFields?.[cf.key] || ''} onChange={e => set('customFields', { ...(form.customFields || {}), [cf.key]: e.target.value })} />
+                </Field>
+              ))}
               {f.warranty && <Field label={t('Warranty (months)')}><input type="number" min="0" className="form-input" value={form.warrantyMonths} onChange={e => set('warrantyMonths', e.target.value)} /></Field>}
               <Field label="SKU"><input className="form-input mono" value={form.sku} onChange={e => set('sku', e.target.value.toUpperCase())} /></Field>
               <Field label={t('Barcode')}><input className="form-input mono" value={form.barcode} onChange={e => set('barcode', e.target.value)} placeholder={t('Scan here')} /></Field>

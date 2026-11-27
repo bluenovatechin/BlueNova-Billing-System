@@ -33,7 +33,7 @@ async function periodSummary(storeId, from, to) {
   if (toDate) toDate.setHours(23, 59, 59, 999);
 
   const movements = await StockTransaction.aggregate([
-    { $match: { storeId: new mongoose.Types.ObjectId(String(storeId)), productId: { $ne: null } } },
+    { $match: { storeId: new mongoose.Types.ObjectId(String(storeId)), productId: { $ne: null }, bucket: { $ne: 'damaged' } } },
     {
       $group: {
         _id: '$productId',
@@ -60,6 +60,7 @@ async function periodSummary(storeId, from, to) {
       inward,
       outward,
       closing,
+      damaged: round2(p.damagedStock || 0), // expiry / breakage stock, not part of closing
       value: round2(closing * Number(p.purchaseRate || 0))
     };
   });

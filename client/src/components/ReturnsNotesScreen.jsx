@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { RotateCcw, Plus, Trash2, Search } from 'lucide-react';
+import { RotateCcw, Plus, Trash2, Search, Ban, Printer } from 'lucide-react';
+import DocPrintModal from './DocPrint';
 import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import { GST_RATES, variantLabelOf } from '../utils/industry';
 import { inr, fmtDate, localDateStr, financialYearRange } from '../utils/format';
-import { Field, Empty, TallyBadge, DateRange, toast } from './ui';
+import { Field, Empty, TallyBadge, DateRange, Modal, ComboBox, toast } from './ui';
 
 const TYPES = [
   { id: 'credit_note', label: 'Sales Return (Credit Note)', hint: 'Customer returns goods — stock comes back, customer balance reduces', roles: ['owner', 'salesperson'] },
@@ -13,6 +14,8 @@ const TYPES = [
   { id: 'expiry_writeoff', label: 'Expiry / Breakage Write-Off', hint: 'Destroyed or unusable stock — stock goes out; ITC on it must be reversed (see GST report)', roles: ['owner'] }
 ];
 const REASONS = ['Expiry', 'Damaged', 'Unsold Return', 'Wrong Item', 'Rate Difference', 'Other'];
+const EXPIRY_REASONS = ['Expiry', 'Damaged'];
+const BASIS = { bill_rate: 'bill rate', purchase_rate: 'purchase rate', mrp: 'MRP' };
 
 const freeLine = () => ({ productId: '', variantLabel: '', batchNo: '', qty: '', rate: '', gstRate: '' });
 
@@ -36,6 +39,11 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
   const [returned, setReturned] = useState({});
   const [returnQty, setReturnQty] = useState({});
 
+  // saleable = normal stock; damaged = expiry / breakage stock
+  const [bucket, setBucket] = useState('saleable');
+  const [parties, setParties] = useState([]);
+  const [partyId, setPartyId] = useState('');
+
   // free
   const [partyName, setPartyName] = useState('');
   const [freeLines, setFreeLines] = useState([freeLine()]);
@@ -46,6 +54,7 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
   useEffect(() => { loadNotes(); /* eslint-disable-next-line */ }, [store._id, range, dataVersion]);
 
   const resetForm = () => {
+    setPartyId('');
     setDoc(null);
     setDocResults([]);
     setDocSearch('');
@@ -57,7 +66,16 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
     resetForm();
     setMode(type === 'expiry_writeoff' ? 'free' : 'linked');
     setReason(type === 'expiry_writeoff' ? 'Expiry' : 'Damaged');
+    setParties([]);
+    if (type === 'credit_note') api.getCustomers(store._id).then(setParties).catch(() => {});
+    if (type === 'debit_note') api.getSuppliers(store._id).then(setParties).catch(() => {});
   }, [type]);
+  // Expired / broken goods: a buyer's return goes INTO expiry stock; a return to the company comes FROM it
+  // (a damaged item found in a fresh purchase is still in saleable stock, so debit notes default to expiry stock only for Expiry)
+  useEffect(() => {
+    const fromExpiry = type === 'credit_note' ? EXPIRY_REASONS.includes(reason) : (type === 'debit_note' && reason === 'Expiry');
+    setBucket(fromExpiry ? 'damaged' : 'saleable');
+  }, [reason, type]);
 
   const findDocs = async () => {
     try {
@@ -82,27 +100,29 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
     const map = {};
     for (const n of prev) {
       const linked = type === 'credit_note' ? String(n.linkedInvoiceId) === d._id : String(n.linkedPurchaseId) === d._id;
-      if (!linked || n.noteType !== type) continue;
+      if (!linked || n.noteType !== type || n.isCancelled) continue;
       for (const l of n.lines) {
-        const k = `${l.productId}|${(l.variantLabel || '').toLowerCase()}`;
+        const k = `${l.productId}|${(l.variantLabel || '').toLowerCase()}|${String(l.batchNo || '').toUpperCase()}`;
         map[k] = (map[k] || 0) + Number(l.qty || 0);
       }
     }
     setReturned(map);
   };
 
-  const keyOf = (l) => `${l.productId}|${(l.variantLabel || '').toLowerCase()}`;
+  const batchOf = (l) => (l.batchAllocations?.length === 1 ? l.batchAllocations[0].batchNo : (String(l.batchNo || '').includes(',') ? '' : l.batchNo)) || '';
+  const keyOf = (l) => `${l.productId}|${(l.variantLabel || '').toLowerCase()}|${String(batchOf(l)).toUpperCase()}`;
 
   const submit = async () => {
     const base = { storeId: store._id, noteType: type, reason, date };
+    const withBucket = (l) => ({ ...l, bucket });
     let payload;
     if (mode === 'linked') {
       if (!doc) return toast.error(`Pick the original ${type === 'credit_note' ? 'invoice' : 'purchase bill'} first`);
       const lines = doc.lines
         .filter(l => l.productId && Number(returnQty[keyOf(l)]) > 0)
-        .map(l => ({ productId: l.productId, variantLabel: l.variantLabel || '', qty: Number(returnQty[keyOf(l)]) }));
+        .map(l => ({ productId: l.productId, variantLabel: l.variantLabel || '', batchNo: batchOf(l), qty: Number(returnQty[keyOf(l)]) }));
       if (!lines.length) return toast.error('Enter the quantity being returned');
-      payload = { ...base, lines, ...(type === 'credit_note' ? { linkedInvoiceId: doc._id } : { linkedPurchaseId: doc._id }) };
+      payload = { ...base, lines: lines.map(withBucket), ...(type === 'credit_note' ? { linkedInvoiceId: doc._id } : { linkedPurchaseId: doc._id }) };
     } else {
       const lines = freeLines.filter(l => l.productId && Number(l.qty) > 0).map(l => ({
         productId: l.productId,
@@ -114,12 +134,12 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
       }));
       if (!lines.length) return toast.error('Add at least one item with quantity');
       if (type !== 'expiry_writeoff' && !partyName.trim()) return toast.error(type === 'credit_note' ? 'Enter the customer name' : 'Enter the supplier name');
-      payload = { ...base, partyName, lines };
+      payload = { ...base, partyName, ...(partyId ? { partyId } : {}), lines: lines.map(withBucket) };
     }
     setSaving(true);
     try {
       const note = await api.createReturnNote(payload);
-      toast.success(`${note.noteNo} saved — ${inr(note.totals.grandTotal)}`);
+      toast.success(`${note.noteNo} saved — ${inr(note.totals.grandTotal)}${note.onAccount > 0.005 && note.partyId ? ` · ${t('{amt} kept as advance', { amt: inr(note.onAccount) })}` : ''}`);
       resetForm();
       loadNotes();
       onRefresh?.();
@@ -127,6 +147,23 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
       toast.error(err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const [printing, setPrinting] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const doCancel = async () => {
+    if (!cancelReason.trim()) return toast.error(t('Enter a reason'));
+    try {
+      await api.cancelReturnNote(cancelling._id, cancelReason.trim());
+      toast.success(t('{no} cancelled — stock and balance corrected', { no: cancelling.noteNo }));
+      setCancelling(null);
+      setCancelReason('');
+      loadNotes();
+      onRefresh?.();
+    } catch (err) {
+      toast.error(err.message);
     }
   };
 
@@ -173,9 +210,25 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                     {REASONS.map(r => <option key={r}>{r}</option>)}
                   </select>
                 </Field>
+                <Field label={type === 'credit_note' ? t('Goods go to') : t('Take goods from')}
+                  hint={type === 'credit_note' && bucket === 'damaged'
+                    ? t('Credited at {p}% of {b}', { p: store.expiryReturnCredit?.percent ?? 100, b: t(BASIS[store.expiryReturnCredit?.basis] || 'bill rate') })
+                    : ''}>
+                  <select className="form-input" value={bucket} onChange={e => setBucket(e.target.value)}>
+                    <option value="saleable">{t('Saleable stock')}</option>
+                    <option value="damaged">{t('Expiry / breakage stock')}</option>
+                  </select>
+                </Field>
                 {mode === 'free' && type !== 'expiry_writeoff' && (
-                  <Field label={type === 'credit_note' ? 'Customer name *' : 'Supplier name *'} style={{ gridColumn: 'span 2' }}>
-                    <input className="form-input" value={partyName} onChange={e => setPartyName(e.target.value)} />
+                  <Field label={type === 'credit_note' ? t('Customer name *') : t('Supplier name *')} style={{ gridColumn: 'span 2' }}
+                    hint={partyId ? t('Balance is adjusted against the oldest bills') : (partyName.trim() ? t('Not in the list — balance will not be adjusted') : '')}>
+                    <ComboBox
+                      value={partyName}
+                      onChange={(v) => { setPartyName(v); setPartyId(''); }}
+                      items={parties.filter(x => !partyName.trim() || x.name.toLowerCase().includes(partyName.trim().toLowerCase())).slice(0, 30)}
+                      onSelect={(x) => { setPartyName(x.name); setPartyId(x._id); }}
+                      renderItem={(x) => <div><strong>{x.name}</strong><div className="small muted">{[x.area, x.phone, x.gstin].filter(Boolean).join(' · ')}</div></div>}
+                    />
                   </Field>
                 )}
               </div>
@@ -257,7 +310,9 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                             <td>
                               <select className="form-input" value={l.productId} onChange={e => upd({ productId: e.target.value, variantLabel: '', batchNo: '' })}>
                                 <option value="">{t('Choose…')}</option>
-                                {products.map(pp => <option key={pp._id} value={pp._id}>{pp.name} (stock {pp.currentStock})</option>)}
+                                {products.filter(pp => type === 'credit_note' || bucket !== 'damaged' || Number(pp.damagedStock) > 0).map(pp => (
+                                  <option key={pp._id} value={pp._id}>{pp.name} ({type !== 'credit_note' && bucket === 'damaged' ? `${t('expiry stock')} ${pp.damagedStock || 0}` : `stock ${pp.currentStock}`})</option>
+                                ))}
                               </select>
                             </td>
                             {f.variants && (
@@ -272,7 +327,7 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                               <td>
                                 <select className="form-input" value={l.batchNo} onChange={e => upd({ batchNo: e.target.value })} disabled={!p}>
                                   <option value="">{type === 'credit_note' ? 'Main batch' : 'Earliest expiry'}</option>
-                                  {(p?.batches || []).map(b => <option key={b.batchNo} value={b.batchNo}>{b.batchNo} · Exp {b.expiryDate || '—'} · {b.qty}</option>)}
+                                  {((type !== 'credit_note' && bucket === 'damaged' ? p?.damagedBatches : p?.batches) || []).map(b => <option key={b.batchNo} value={b.batchNo}>{b.batchNo} · Exp {b.expiryDate || '—'} · {b.qty}</option>)}
                                 </select>
                               </td>
                             )}
@@ -309,25 +364,30 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
         <div className="table-responsive">
           <table className="ms-table">
             <thead>
-              <tr><th>{tbl.sortLabel(t('Note No'), 'noteNo')}</th><th>{tbl.sortLabel(t('Type'), 'noteType')}</th><th>{tbl.sortLabel(t('Date'), 'date')}</th><th>{tbl.sortLabel(t('Party'), 'partyName')}</th><th>{t('Against')}</th><th>{t('Reason')}</th><th>{t('Items')}</th><th className="right">{tbl.sortLabel(t('Total'), 'total')}</th><th className="center">{t('Tally')}</th></tr>
+              <tr><th>{tbl.sortLabel(t('Note No'), 'noteNo')}</th><th>{tbl.sortLabel(t('Type'), 'noteType')}</th><th>{tbl.sortLabel(t('Date'), 'date')}</th><th>{tbl.sortLabel(t('Party'), 'partyName')}</th><th>{t('Against')}</th><th>{t('Reason')}</th><th>{t('Items')}</th><th className="right">{tbl.sortLabel(t('Total'), 'total')}</th><th className="center">{t('Tally')}</th><th /></tr>
             </thead>
             <tbody>
-              {notes.length === 0 && <Empty colSpan={9}>{t('No returns or write-offs in this period')}</Empty>}
+              {notes.length === 0 && <Empty colSpan={10}>{t('No returns or write-offs in this period')}</Empty>}
               {tbl.pageRows.map(n => (
-                <tr key={n._id}>
-                  <td className="mono strong">{n.noteNo}</td>
+                <tr key={n._id} style={n.isCancelled ? { opacity: 0.6 } : undefined}>
+                  <td className="mono strong">{n.noteNo}{n.isCancelled && <div className="small text-red">{t('CANCELLED')} · {n.cancelReason}</div>}</td>
                   <td>
                     <span className={`ms-badge ${n.noteType === 'credit_note' ? 'ms-badge-green' : n.noteType === 'debit_note' ? 'ms-badge-amber' : 'ms-badge-red'}`}>
-                      {n.noteType === 'credit_note' ? 'Credit Note' : n.noteType === 'debit_note' ? 'Debit Note' : 'Write-Off'}
+                      {n.noteType === 'credit_note' ? t('Credit Note') : n.noteType === 'debit_note' ? t('Debit Note') : t('Write-Off')}
                     </span>
                   </td>
                   <td>{fmtDate(n.date)}</td>
                   <td className="strong">{n.partyName}</td>
                   <td className="mono small">{n.originalInvoiceNo || '—'}</td>
                   <td>{n.reason}</td>
-                  <td className="small">{n.lines.map(l => `${l.name}${l.variantLabel ? ` (${l.variantLabel})` : ''} × ${l.qty}`).join(', ')}</td>
+                  <td className="small">
+                    {n.lines.map(l => `${l.name}${l.variantLabel ? ` (${l.variantLabel})` : ''} × ${l.qty}`).join(', ')}
+                    {n.lines.some(l => l.bucket === 'damaged') && <div><span className="ms-badge ms-badge-red">{t('Expiry stock')}</span>{n.lines.find(l => l.rateBasis) && <span className="muted"> {n.lines.find(l => l.rateBasis).rateBasis}</span>}</div>}
+                    {n.onAccount > 0.005 && n.partyId && !n.isCancelled && <div className="text-green">{t('advance')} {inr(n.onAccount)}</div>}
+                  </td>
                   <td className="right strong">{inr(n.totals.grandTotal)}</td>
                   <td className="center"><TallyBadge doc={n} onRetry={userRole !== 'salesperson' ? () => retry(n) : undefined} /></td>
+                  <td className="right nowrap"><button className="btn-action btn-light btn-sm" title={t('Print')} onClick={() => setPrinting(n)}><Printer size={13} /></button>{' '}{userRole === 'owner' && !n.isCancelled && <button className="btn-action btn-clear btn-sm" title={t('Cancel note')} onClick={() => { setCancelling(n); setCancelReason(''); }}><Ban size={13} /></button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -335,6 +395,19 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
         </div>
         {tbl.pager}
       </div>
+      {printing && <DocPrintModal doc={printing} store={store} onClose={() => setPrinting(null)} />}
+      {cancelling && (
+        <Modal title={t('Cancel {no}?', { no: cancelling.noteNo })} onClose={() => setCancelling(null)} width={480}
+          footer={<>
+            <button className="btn-action btn-light" onClick={() => setCancelling(null)}>{t('Keep note')}</button>
+            <button className="btn-action btn-danger" onClick={doCancel}>{t('Cancel note')}</button>
+          </>}
+        >
+          <p className="small" style={{ marginBottom: '0.75rem' }}>{t('The stock movement of this note is reversed and the linked bill balance is corrected. Then make a new note if needed.')}</p>
+          <label className="form-label">{t('Reason *')}</label>
+          <input className="form-input" autoFocus value={cancelReason} onChange={e => setCancelReason(e.target.value)} />
+        </Modal>
+      )}
     </div>
   );
 }

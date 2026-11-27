@@ -172,7 +172,7 @@ describe('Offline store end-to-end flow', () => {
   test('linked credit note: qty limit, stock back, balance reduced, cancel blocked', async () => {
     if (!up) return;
     const cn = await owner(api().post('/api/returns')).send({
-      storeId: ctx.store._id, noteType: 'credit_note', linkedInvoiceId: ctx.inv1._id, reason: 'Damaged',
+      storeId: ctx.store._id, noteType: 'credit_note', linkedInvoiceId: ctx.inv1._id, reason: 'Unsold Return',
       lines: [{ productId: ctx.dolo._id, qty: 3 }]
     });
     expect(cn.status).toBe(201);
@@ -264,6 +264,468 @@ describe('Offline store end-to-end flow', () => {
     await owner(api().put(`/api/stores/${ctx.store._id}`)).send({ businessType: 'pharma' });
   });
 
+  test('numbering continues from another program: 0044/FY', async () => {
+    if (!up) return;
+    const s = await owner(api().post('/api/stores')).send({ name: 'Seq Pharma', state: 'Gujarat', businessType: 'pharma', invoiceNumberFormat: 'seq_fy' });
+    expect(s.status).toBe(201);
+    ctx.seq = s.body;
+    const set = await owner(api().post(`/api/stores/${ctx.seq._id}/invoice-number`)).send({ nextNumber: 44 });
+    expect(set.status).toBe(200);
+    expect(set.body.nextInvoiceNo).toMatch(/^0044\/\d{4}-\d{2}$/);
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: ctx.seq._id, walkIn: true, lines: [{ name: 'Service', qty: 1, rate: 100, gstRate: 18 }] });
+    expect(inv.body.invoiceNo).toBe(set.body.nextInvoiceNo);
+    const back = await owner(api().post(`/api/stores/${ctx.seq._id}/invoice-number`)).send({ nextNumber: 10 });
+    expect(back.status).toBe(400);
+    const lock = await owner(api().put(`/api/stores/${ctx.seq._id}`)).send({ invoiceNumberFormat: 'prefix' });
+    expect(lock.status).toBe(400);
+  });
+
+  test('one bill line per batch, each with its own batch, MRP and rate; return goes back to that batch', async () => {
+    if (!up) return;
+    const p = await owner(api().post('/api/products')).send({
+      storeId: ctx.store._id, name: 'Multi Batch Tab', price: 30, gstRate: 5,
+      batches: [{ batchNo: 'MB1', expiryDate: futureExpiry(6), qty: 5, mrp: 50 }, { batchNo: 'MB2', expiryDate: futureExpiry(20), qty: 10, mrp: 55 }]
+    });
+    expect(p.status).toBe(201);
+    // give MB2 its own sale rate through a purchase
+    await owner(api().post('/api/purchases')).send({ storeId: ctx.store._id, supplierName: 'Batch Co', supplierBillNo: 'BC-1',
+      lines: [{ productId: p.body._id, qty: 1, rate: 20, saleRate: 40, mrp: 55, gstRate: 5, batchNo: 'MB2', expiryDate: futureExpiry(20) }] });
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: ctx.store._id, customerId: ctx.cust._id, invoiceMode: 'Credit',
+      lines: [{ productId: p.body._id, qty: 8, rate: 30, schemePercent: 10 }] });
+    expect(inv.status).toBe(201);
+    const ls = inv.body.lines.filter(l => l.name === 'Multi Batch Tab');
+    expect(ls).toHaveLength(2);
+    expect(ls[0].batchNo).toBe('MB1');
+    expect(ls[0].qty).toBe(5);
+    expect(ls[0].mrp).toBe(50);
+    expect(ls[1].batchNo).toBe('MB2');
+    expect(ls[1].qty).toBe(3);
+    expect(ls[1].rate).toBe(40);
+    expect(ls[0].discount).toBe(15); // 5 x 30 x 10% scheme
+    ctx.mbInv = inv.body;
+    ctx.mb = p.body;
+    const cn = await owner(api().post('/api/returns')).send({ storeId: ctx.store._id, noteType: 'credit_note', linkedInvoiceId: inv.body._id, reason: 'Unsold Return',
+      lines: [{ productId: p.body._id, batchNo: 'MB2', qty: 2 }] });
+    expect(cn.status).toBe(201);
+    expect(cn.body.lines[0].batchNo).toBe('MB2');
+    const after = await api().get(`/api/products/${p.body._id}`);
+    expect(after.body.batches.find(b => b.batchNo === 'MB2').qty).toBe(10);
+    const tooMany = await owner(api().post('/api/returns')).send({ storeId: ctx.store._id, noteType: 'credit_note', linkedInvoiceId: inv.body._id,
+      lines: [{ productId: p.body._id, batchNo: 'MB2', qty: 2 }] });
+    expect(tooMany.status).toBe(400);
+    ctx.cnMB = cn.body;
+  });
+
+  test('cancelling a credit note takes the stock back out and restores the balance', async () => {
+    if (!up) return;
+    const c = await owner(api().post(`/api/returns/${ctx.cnMB._id}/cancel`)).send({ reason: 'Entered by mistake' });
+    expect(c.status).toBe(200);
+    expect(c.body.isCancelled).toBe(true);
+    const prod = await api().get(`/api/products/${ctx.mb._id}`);
+    expect(prod.body.batches.find(b => b.batchNo === 'MB2').qty).toBe(8);
+    const inv = await api().get(`/api/invoices/${ctx.mbInv._id}`);
+    expect(inv.body.creditedAmount).toBe(0);
+  });
+
+  test('suppliers: master, auto-created from a purchase, edit and cancel purchase', async () => {
+    if (!up) return;
+    const s = await owner(api().post('/api/suppliers')).send({ storeId: ctx.store._id, name: 'Zydus Dist', gstin: '24AAACC1206D1ZM', dlNumber: '20B-9' });
+    expect(s.status).toBe(201);
+    expect(s.body.state).toBe('Gujarat');
+    const dup = await owner(api().post('/api/suppliers')).send({ storeId: ctx.store._id, name: 'zydus dist' });
+    expect(dup.status).toBe(409);
+    const auto = await api().get(`/api/suppliers?storeId=${ctx.store._id}&search=Batch Co`);
+    expect(auto.body).toHaveLength(1);
+
+    const pur = await owner(api().post('/api/purchases')).send({ storeId: ctx.store._id, supplierId: s.body._id, supplierBillNo: 'Z-1',
+      lines: [{ productId: ctx.dolo._id, qty: 10, rate: 18, gstRate: 5, batchNo: 'ZB1', expiryDate: futureExpiry(24) }] });
+    expect(pur.status).toBe(201);
+    expect(pur.body.supplierDlNumber).toBe('20B-9');
+    const stock0 = (await api().get(`/api/products/${ctx.dolo._id}`)).body.currentStock;
+
+    // sell 4 from ZB1, then correct the purchase rate: must still work
+    await owner(api().post('/api/invoices')).send({ storeId: ctx.store._id, walkIn: true, lines: [{ productId: ctx.dolo._id, qty: 4, batchNo: 'ZB1' }] });
+    const edit = await owner(api().put(`/api/purchases/${pur.body._id}`)).send({ supplierId: s.body._id, supplierBillNo: 'Z-1',
+      lines: [{ productId: ctx.dolo._id, qty: 10, rate: 17, gstRate: 5, batchNo: 'ZB1', expiryDate: futureExpiry(24) }] });
+    expect(edit.status).toBe(200);
+    expect(edit.body.lines[0].rate).toBe(17);
+    expect((await api().get(`/api/products/${ctx.dolo._id}`)).body.currentStock).toBe(stock0 - 4);
+
+    // cancel blocked by payment, allowed after the payment is cancelled; sold stock cannot be taken back
+    const pay = await owner(api().post('/api/vouchers')).send({ storeId: ctx.store._id, voucherType: 'Payment', amount: 50, linkedPurchaseId: pur.body._id });
+    const blocked = await owner(api().post(`/api/purchases/${pur.body._id}/cancel`)).send({ reason: 'x' });
+    expect(blocked.status).toBe(400);
+    const pc = await owner(api().post(`/api/vouchers/${pay.body._id}/cancel`)).send({ reason: 'wrong bill' });
+    expect(pc.status).toBe(200);
+    expect((await api().get(`/api/purchases/${pur.body._id}`)).body.paidAmount).toBe(0);
+    const soldOut = await owner(api().post(`/api/purchases/${pur.body._id}/cancel`)).send({ reason: 'Wrong supplier' });
+    expect(soldOut.status).toBe(409); // 4 of ZB1 were already sold
+    const pur2 = await owner(api().post('/api/purchases')).send({ storeId: ctx.store._id, supplierId: s.body._id, supplierBillNo: 'Z-2',
+      lines: [{ productId: ctx.dolo._id, qty: 6, rate: 18, gstRate: 5, batchNo: 'ZB2', expiryDate: futureExpiry(24) }] });
+    const before = (await api().get(`/api/products/${ctx.dolo._id}`)).body.currentStock;
+    const ok = await owner(api().post(`/api/purchases/${pur2.body._id}/cancel`)).send({ reason: 'Duplicate entry' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.tally.status).toBe('skipped');
+    expect((await api().get(`/api/products/${ctx.dolo._id}`)).body.currentStock).toBe(before - 6);
+  });
+
+  test('Excel: template, export, dry-run, import with batches, re-import does not double stock', async () => {
+    if (!up) return;
+    const ExcelJS = require('exceljs');
+    const tpl = await owner(api().get('/api/data/template/items?storeId=' + ctx.store._id)).buffer(true).parse((res, cb) => {
+      const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(tpl.status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(tpl.body);
+    const headers = wb.worksheets[0].getRow(1).values.slice(1);
+    const fresh = new ExcelJS.Workbook();
+    const ws = fresh.addWorksheet('Items');
+    ws.addRow(headers);
+    ws.addRow(['Imported Syrup', '3004', 5, 'Bottle', '100ml', 'Cipla', '', 'OTC', 80, 40, 60, 'N', 10, '', '', '', 'IS1', '06/28', '', '', 12]);
+    ws.addRow(['Imported Syrup', '', '', '', '', '', '', '', 80, '', '', '', '', '', '', '', 'IS2', '2029-01', '', '', 8]);
+    ws.addRow(['Bad Item', '3004', 7, '', '', '', '', '', '', '', 10]);
+    const file = (await fresh.xlsx.writeBuffer()).toString('base64');
+
+    const dry = await owner(api().post('/api/data/import/items')).send({ storeId: ctx.store._id, fileName: 'items.xlsx', fileBase64: file, dryRun: true });
+    expect(dry.status).toBe(200);
+    expect(dry.body.created).toBe(1);
+    expect(dry.body.errors).toHaveLength(1);
+    expect(dry.body.errors[0].row).toBe(4);
+    let list = await api().get(`/api/products?storeId=${ctx.store._id}&search=Imported`);
+    expect(list.body).toHaveLength(0);
+
+    const real = await owner(api().post('/api/data/import/items')).send({ storeId: ctx.store._id, fileName: 'items.xlsx', fileBase64: file, dryRun: false });
+    expect(real.body.created).toBe(1);
+    list = await api().get(`/api/products?storeId=${ctx.store._id}&search=Imported`);
+    expect(list.body[0].currentStock).toBe(20);
+    expect(list.body[0].batches).toHaveLength(2);
+    const again = await owner(api().post('/api/data/import/items')).send({ storeId: ctx.store._id, fileName: 'items.xlsx', fileBase64: file, dryRun: false, updateExisting: true });
+    expect(again.body.updated).toBe(1);
+    list = await api().get(`/api/products?storeId=${ctx.store._id}&search=Imported`);
+    expect(list.body[0].currentStock).toBe(20);
+
+    const exp = await owner(api().get('/api/data/export/customers?storeId=' + ctx.store._id)).buffer(true).parse((res, cb) => {
+      const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(exp.body);
+    expect(wb2.worksheets[0].getRow(2).getCell(1).value).toBe('Jalaram Medical');
+  });
+
+  test('expiry / breakage stock: returns, expiry credit rate, debit note to company, transfer, report, cancel', async () => {
+    if (!up) return;
+    const s = await owner(api().post('/api/stores')).send({ name: 'Expiry Pharma', state: 'Gujarat', businessType: 'pharma', invoicePrefix: 'EX' });
+    const sid = s.body._id;
+    ctx.ex = { sid };
+    const set = await owner(api().put(`/api/stores/${sid}`)).send({ expiryReturnCredit: { basis: 'bill_rate', percent: 80 } });
+    expect(set.status).toBe(200);
+    expect(set.body.expiryReturnCredit.percent).toBe(80);
+    const bad = await owner(api().put(`/api/stores/${sid}`)).send({ expiryReturnCredit: { basis: 'bill_rate', percent: 120 } });
+    expect(bad.status).toBe(400);
+
+    const p = await owner(api().post('/api/products')).send({ storeId: sid, name: 'Expo Tab', manufacturer: 'EXPO LABS', price: 25, purchaseRate: 10, gstRate: 5, unit: 'Strip' });
+    const pur = await owner(api().post('/api/purchases')).send({ storeId: sid, supplierName: 'Exp Supplier', supplierBillNo: 'ES-1',
+      lines: [{ productId: p.body._id, qty: 50, rate: 10, mrp: 40, saleRate: 25, gstRate: 5, batchNo: 'E1', expiryDate: futureExpiry(12) }] });
+    expect(pur.status).toBe(201);
+    const c = await owner(api().post('/api/customers')).send({ storeId: sid, name: 'Expiry Buyer', state: 'Gujarat' });
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: sid, customerId: c.body._id, invoiceMode: 'Credit', lines: [{ productId: p.body._id, qty: 10, rate: 25 }] });
+    expect(inv.status).toBe(201);
+
+    // Expired goods back from the buyer: expiry stock, credited at 80% of the bill rate
+    const cn = await owner(api().post('/api/returns')).send({ storeId: sid, noteType: 'credit_note', reason: 'Expiry', linkedInvoiceId: inv.body._id, lines: [{ productId: p.body._id, batchNo: 'E1', qty: 4 }] });
+    expect(cn.status).toBe(201);
+    expect(cn.body.lines[0].bucket).toBe('damaged');
+    expect(cn.body.lines[0].rate).toBe(20);
+    expect(cn.body.lines[0].rateBasis).toBe('80% of bill rate');
+    // Unsold goods: back to saleable at full rate
+    const cn2 = await owner(api().post('/api/returns')).send({ storeId: sid, noteType: 'credit_note', reason: 'Unsold Return', linkedInvoiceId: inv.body._id, lines: [{ productId: p.body._id, batchNo: 'E1', qty: 2 }] });
+    expect(cn2.body.lines[0].bucket).toBe('saleable');
+    expect(cn2.body.lines[0].rate).toBe(25);
+    let prod = (await owner(api().get(`/api/products/${p.body._id}`))).body;
+    expect(prod.currentStock).toBe(42);
+    expect(prod.damagedStock).toBe(4);
+    expect(prod.damagedBatches[0].purchaseRate).toBe(10);
+    const sum = (await owner(api().get(`/api/stock-register/summary?storeId=${sid}`))).body.rows.find(r => r.name === 'Expo Tab');
+    expect(sum.closing).toBe(42);
+    expect(sum.damaged).toBe(4);
+    const invAfter = (await owner(api().get(`/api/invoices/${inv.body._id}`))).body;
+    expect(invAfter.creditedAmount).toBeCloseTo(cn.body.totals.grandTotal + cn2.body.totals.grandTotal);
+
+    // Send expired goods back to the company (no bill), valued at purchase rate
+    const sup = (await owner(api().get(`/api/suppliers?storeId=${sid}`))).body[0];
+    const dn = await owner(api().post('/api/returns')).send({ storeId: sid, noteType: 'debit_note', reason: 'Expiry', partyId: sup._id, lines: [{ productId: p.body._id, batchNo: 'E1', qty: 3, bucket: 'damaged' }] });
+    expect(dn.status).toBe(201);
+    expect(dn.body.lines[0].rate).toBe(10);
+    expect(dn.body.partyName).toBe('Exp Supplier');
+    const tooMany = await owner(api().post('/api/returns')).send({ storeId: sid, noteType: 'debit_note', reason: 'Expiry', partyId: sup._id, lines: [{ productId: p.body._id, qty: 5, bucket: 'damaged' }] });
+    expect(tooMany.status).toBe(409);
+    prod = (await owner(api().get(`/api/products/${p.body._id}`))).body;
+    expect(prod.currentStock).toBe(42);
+    expect(prod.damagedStock).toBe(1);
+
+    // Breakage found in the godown
+    const tr = await owner(api().post(`/api/products/${p.body._id}/transfer`)).send({ to: 'damaged', qty: 2, batchNo: 'E1', reason: 'Broken' });
+    expect(tr.status).toBe(200);
+    expect(tr.body.currentStock).toBe(40);
+    expect(tr.body.damagedStock).toBe(3);
+
+    // Sale cannot touch expiry stock
+    const sale = await owner(api().post('/api/invoices')).send({ storeId: sid, customerId: c.body._id, invoiceMode: 'Credit', lines: [{ productId: p.body._id, qty: 41, rate: 25 }] });
+    expect(sale.status).toBe(409);
+
+    // Expired batch moved in bulk
+    const past = new Date(); past.setMonth(past.getMonth() - 2);
+    const q = await owner(api().post('/api/products')).send({ storeId: sid, name: 'Old Syrup', manufacturer: 'EXPO LABS', price: 50, purchaseRate: 30, gstRate: 5,
+      batches: [{ batchNo: 'OLD1', expiryDate: `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}`, qty: 7 }] });
+    const mv = await owner(api().post('/api/products/move-expired')).send({ storeId: sid });
+    expect(mv.body.units).toBe(7);
+    const q2 = (await owner(api().get(`/api/products/${q.body._id}`))).body;
+    expect(q2.currentStock).toBe(0);
+    expect(q2.damagedStock).toBe(7);
+
+    const rep = (await owner(api().get(`/api/reports/expiry?storeId=${sid}&months=24`))).body;
+    const dmg = rep.rows.find(r => r.name === 'Expo Tab' && r.stock === 'damaged');
+    expect(dmg.qty).toBe(3);
+    expect(dmg.supplierName).toBe('Exp Supplier');
+    expect(dmg.company).toBe('EXPO LABS');
+    expect(rep.rows.some(r => r.name === 'Expo Tab' && r.status === 'Expiring')).toBe(true);
+    expect(rep.totals.damaged).toBeCloseTo(3 * 10 + 7 * 30);
+
+    // Cancel debit note -> back into expiry stock; cancel expiry credit note -> out of expiry stock
+    expect((await owner(api().post(`/api/returns/${dn.body._id}/cancel`)).send({ reason: 'test' })).status).toBe(200);
+    expect((await owner(api().post(`/api/returns/${cn.body._id}/cancel`)).send({ reason: 'test' })).status).toBe(200);
+    prod = (await owner(api().get(`/api/products/${p.body._id}`))).body;
+    expect(prod.damagedStock).toBe(2);
+    expect(prod.currentStock).toBe(40);
+    const invEnd = (await owner(api().get(`/api/invoices/${inv.body._id}`))).body;
+    expect(invEnd.creditedAmount).toBeCloseTo(cn2.body.totals.grandTotal);
+  });
+
+  test('collections: opening balance, lump-sum receipt to oldest bills, advance, statement, credit limit', async () => {
+    if (!up) return;
+    const sid = ctx.ex.sid;
+    const c = await owner(api().post('/api/customers')).send({ storeId: sid, name: 'Lump Medical', state: 'Gujarat', openingBalance: 1000, creditLimit: 5000, creditDays: 30 });
+    expect(c.status).toBe(201);
+    expect(c.body.openingBalance).toBe(1000);
+    const cid = c.body._id;
+    const bill = async (rate, extra = {}) => owner(api().post('/api/invoices')).send({ storeId: sid, customerId: cid, invoiceMode: 'Credit', lines: [{ name: 'Goods', qty: 1, rate, gstRate: 5 }], ...extra });
+    const a = await bill(1000);
+    const b = await bill(2000);
+    expect(a.body.totals.grandTotal).toBe(1050);
+    expect(b.body.totals.grandTotal).toBe(2100);
+    // credit days of the buyer set the due date
+    expect(Math.round((new Date(a.body.dueDate) - new Date(a.body.date)) / 86400000)).toBe(30);
+
+    const prev = (await owner(api().get(`/api/accounts/allocation-preview?storeId=${sid}&partyType=customer&partyId=${cid}&amount=2500`))).body;
+    expect(prev.rows.map(r => r.take)).toEqual([1000, 1050, 450]);
+
+    const r1 = await owner(api().post('/api/vouchers')).send({ storeId: sid, voucherType: 'Receipt', partyId: cid, amount: 2500, paymentMode: 'bank' });
+    expect(r1.status).toBe(201);
+    expect(r1.body.allocations.map(x => x.amount)).toEqual([1000, 1050, 450]);
+    expect(r1.body.onAccount).toBe(0);
+    let bal = (await owner(api().get(`/api/accounts/balance?storeId=${sid}&partyType=customer&partyId=${cid}`))).body;
+    expect(bal.balance).toBe(1650);
+    expect((await owner(api().get(`/api/invoices/${a.body._id}`))).body.paymentStatus).toBe('paid');
+
+    const r2 = await owner(api().post('/api/vouchers')).send({ storeId: sid, voucherType: 'Receipt', partyId: cid, amount: 2000 });
+    expect(r2.body.onAccount).toBe(350);
+    bal = (await owner(api().get(`/api/accounts/balance?storeId=${sid}&partyType=customer&partyId=${cid}`))).body;
+    expect(bal.balance).toBe(-350);
+    expect(bal.advance).toBe(350);
+
+    const cbill = await bill(500);
+    const ap = await owner(api().post('/api/accounts/apply-advance')).send({ storeId: sid, partyType: 'customer', partyId: cid });
+    expect(ap.body.applied).toBe(350);
+    bal = (await owner(api().get(`/api/accounts/balance?storeId=${sid}&partyType=customer&partyId=${cid}`))).body;
+    expect(bal.balance).toBe(175);
+
+    const st = (await owner(api().get(`/api/accounts/statement?storeId=${sid}&partyType=customer&partyId=${cid}`))).body;
+    expect(st.totalDebit).toBe(1000 + 1050 + 2100 + 525);
+    expect(st.totalCredit).toBe(4500);
+    expect(st.closing).toBe(175);
+    expect(st.rows[0].type).toBe('Opening');
+
+    // Cancel the second receipt: its adjustments are undone
+    const cx = await owner(api().post(`/api/vouchers/${r2.body._id}/cancel`)).send({ reason: 'bounced' });
+    expect(cx.status).toBe(200);
+    bal = (await owner(api().get(`/api/accounts/balance?storeId=${sid}&partyType=customer&partyId=${cid}`))).body;
+    expect(bal.balance).toBe(1650 + 525);
+    expect((await owner(api().get(`/api/invoices/${cbill.body._id}`))).body.paidAmount).toBe(0);
+
+    // Credit limit: block mode stops a bill that crosses it unless the Owner overrides
+    await owner(api().put(`/api/customers/${cid}`)).send({ creditLimit: 2500 });
+    await owner(api().put(`/api/stores/${sid}`)).send({ creditLimitAction: 'block' });
+    const blocked = await bill(500);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toMatch(/Credit limit/);
+    const allowed = await bill(500, { overrideCreditLimit: true });
+    expect(allowed.status).toBe(201);
+    await owner(api().put(`/api/stores/${sid}`)).send({ creditLimitAction: 'warn' });
+
+    // Cancelling a bill paid by a lump sum gives that money back as advance
+    const cancelB = await owner(api().post(`/api/invoices/${b.body._id}/cancel`)).send({ reason: 'wrong party' });
+    expect(cancelB.status).toBe(200);
+    const r1After = (await owner(api().get(`/api/vouchers?storeId=${sid}`))).body.find(v => v._id === r1.body._id);
+    expect(r1After.onAccount).toBe(450);
+
+    // Opening balance cannot go below what was already received against it
+    const low = await owner(api().put(`/api/customers/${cid}`)).send({ openingBalance: 500 });
+    expect(low.status).toBe(400);
+
+    // Supplier: lump-sum payment clears the opening balance first
+    const sp = await owner(api().post('/api/suppliers')).send({ storeId: sid, name: 'Old Distributor', state: 'Gujarat', openingBalance: 300 });
+    const odp = await owner(api().post('/api/purchases')).send({ storeId: sid, supplierId: sp.body._id, supplierBillNo: 'OD-1', lines: [{ name: 'Gauze', qty: 10, rate: 20, gstRate: 5, unit: 'Nos', batchNo: 'G1', expiryDate: futureExpiry(24) }] });
+    assert.equal(odp.status, 201, JSON.stringify(odp.body));
+    const pay = await owner(api().post('/api/vouchers')).send({ storeId: sid, voucherType: 'Payment', partyId: sp.body._id, amount: 400 });
+    expect(pay.status).toBe(201);
+    expect(pay.body.allocations[0].docType).toBe('opening');
+    expect(pay.body.allocations[0].amount).toBe(300);
+    expect(pay.body.allocations[1].amount).toBe(100);
+    const sbal = (await owner(api().get(`/api/accounts/balance?storeId=${sid}&partyType=supplier&partyId=${sp.body._id}`))).body;
+    expect(sbal.balance).toBe(110);
+    const out = (await owner(api().get(`/api/reports/outstanding?storeId=${sid}`))).body;
+    expect(out.receivables.some(r => r.isOpening)).toBe(false); // Lump Medical's opening is fully received
+    expect(out.advances.customers).toBe(450);
+  });
+
+  test('customization: prefixes, images, design settings, menu, copy settings to another store', async () => {
+    if (!up) return;
+    const s = (await owner(api().post('/api/stores')).send({ name: 'Brand Store', state: 'Gujarat', businessType: 'pharma' })).body;
+    // document prefixes: printed prefix changes, the series continues
+    const r1 = await owner(api().post('/api/vouchers')).send({ storeId: s._id, voucherType: 'Expense', partyName: 'Rent', ledgerName: 'Rent', amount: 100 });
+    expect(r1.body.voucherNo).toMatch(/^EXP\//);
+    const pre = await owner(api().put(`/api/stores/${s._id}`)).send({ docPrefixes: { expense: 'xp', credit_note: 'CRN' } });
+    expect(pre.status).toBe(200);
+    expect(pre.body.docPrefixes.expense).toBe('XP');
+    const r2 = await owner(api().post('/api/vouchers')).send({ storeId: s._id, voucherType: 'Expense', partyName: 'Rent', ledgerName: 'Rent', amount: 100 });
+    expect(r2.body.voucherNo).toMatch(/^XP\/.*\/0002$/);
+    expect((await owner(api().put(`/api/stores/${s._id}`)).send({ docPrefixes: { receipt: 'CRN' } })).status).toBe(400);
+    expect((await owner(api().put(`/api/stores/${s._id}`)).send({ docPrefixes: { receipt: 'A B' } })).status).toBe(400);
+
+    // images: upload, served publicly, inline logo from an old version migrated
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const up1 = await owner(api().post(`/api/stores/${s._id}/assets/signature`)).send({ dataUrl: png });
+    expect(up1.status).toBe(200);
+    expect(up1.body.invoiceConfig.signatureUrl).toMatch(/^\/api\/assets\//);
+    const img = await api().get(up1.body.invoiceConfig.signatureUrl);
+    expect(img.status).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect((await owner(api().post(`/api/stores/${s._id}/assets/logo`)).send({ dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })).status).toBe(400);
+    const old = await owner(api().put(`/api/stores/${s._id}`)).send({ logoUrl: png });
+    expect(old.body.logoUrl).toMatch(/^\/api\/assets\/.*\/logo/);
+
+    // design settings validated
+    const d = await owner(api().put(`/api/stores/${s._id}`)).send({ appName: 'Tricure Billing', menuConfig: { 'returns-notes': { label: 'Returns', hidden: true }, 'settings-backup': { hidden: true } },
+      invoiceConfig: { titleText: 'GST Invoice', marginMm: 10, copyLabels: { original: 'Buyer copy' }, columns: { pharma_a4: { mfg: { show: 'never', label: '' }, rate: { show: 'always', label: 'PTR' } } } } });
+    expect(d.status).toBe(200);
+    expect(d.body.appName).toBe('Tricure Billing');
+    expect(d.body.menuConfig['returns-notes'].hidden).toBe(true);
+    expect(d.body.menuConfig['settings-backup'].hidden).toBe(false);
+    expect(d.body.invoiceConfig.columns.pharma_a4.rate.label).toBe('PTR');
+    expect(d.body.invoiceConfig.signatureUrl).toMatch(/^\/api\/assets\//); // kept while other design fields changed
+    expect(d.body.invoiceConfig.footerNote).toBe('Thank you for your business!');
+    expect((await owner(api().put(`/api/stores/${s._id}`)).send({ invoiceConfig: { marginMm: 50 } })).status).toBe(400);
+
+    // copy settings to another store
+    const file = (await owner(api().get(`/api/stores/${s._id}/settings-export`))).body;
+    expect(file.kind).toBe('bluenova-settings');
+    expect(file.images.signature).toMatch(/^data:image\/png;base64,/);
+    expect(file.settings.gstin).toBeUndefined();
+    const t = (await owner(api().post('/api/stores')).send({ name: 'Second Branch', state: 'Gujarat', businessType: 'pharma' })).body;
+    const imp = await owner(api().post(`/api/stores/${t._id}/settings-import`)).send(file);
+    expect(imp.status).toBe(200);
+    expect(imp.body.name).toBe('Second Branch');
+    expect(imp.body.appName).toBe('Tricure Billing');
+    expect(imp.body.docPrefixes.expense).toBe('XP');
+    expect(imp.body.invoiceConfig.columns.pharma_a4.rate.label).toBe('PTR');
+    expect(imp.body.invoiceConfig.signatureUrl).toMatch(new RegExp(`^/api/assets/${t._id}/signature`));
+    expect((await owner(api().post(`/api/stores/${t._id}/settings-import`)).send({ hello: 1 })).status).toBe(400);
+  });
+
+  test('purchase bill payment: paid in full, part paid, pending, then pay later', async () => {
+    if (!up) return;
+    const sid = ctx.ex.sid;
+    const base = (no, payment) => owner(api().post('/api/purchases')).send({ storeId: sid, supplierName: 'Pay Supplier', supplierBillNo: no,
+      lines: [{ name: 'Pay Item', qty: 10, rate: 100, gstRate: 5, unit: 'Nos', batchNo: 'P1', expiryDate: futureExpiry(24) }], ...(payment ? { payment } : {}) });
+    const full = await base('PS-1', { status: 'paid', mode: 'bank', referenceNo: 'UTR123' });
+    expect(full.status).toBe(201);
+    expect(full.body.paymentStatus).toBe('paid');
+    expect(full.body.payment.voucherNo).toMatch(/\//);
+    expect(full.body.payment.amount).toBe(1050);
+    expect(full.body.payment.referenceNo).toBe('UTR123');
+    const part = await base('PS-2', { status: 'partial', amount: 400, mode: 'cash' });
+    expect(part.body.paymentStatus).toBe('partial');
+    expect(part.body.paidAmount).toBe(400);
+    const pend = await base('PS-3', { status: 'pending' });
+    expect(pend.body.paymentStatus).toBe('unpaid');
+    expect(pend.body.payment).toBeUndefined();
+    expect((await base('PS-4', { status: 'partial', amount: 0 })).status).toBe(400);
+    expect((await base('PS-5', { status: 'later' })).status).toBe(400);
+    // pay the rest later from the purchase list
+    const later = await owner(api().post('/api/vouchers')).send({ storeId: sid, voucherType: 'Payment', linkedPurchaseId: part.body._id, amount: 650, paymentMode: 'upi' });
+    expect(later.status).toBe(201);
+    const after = (await owner(api().get(`/api/purchases/${part.body._id}`))).body;
+    expect(after.paymentStatus).toBe('paid');
+    // a paid bill cannot be cancelled until its payment is cancelled
+    expect((await owner(api().post(`/api/purchases/${full.body._id}/cancel`)).send({ reason: 'x' })).status).toBe(400);
+  });
+
+  test('customization phase 2: defaults, extra fields on bills, print & message settings, Excel columns', async () => {
+    if (!up) return;
+    const s = (await owner(api().post('/api/stores')).send({ name: 'Phase Two Store', state: 'Gujarat', businessType: 'general' })).body;
+    const set = await owner(api().put(`/api/stores/${s._id}`)).send({
+      billDefaults: { gstRate: 12, unit: 'Box', dueDays: 45, billMode: 'Credit', printCopies: 2 },
+      messageTemplates: { invoice: 'Hi {customer}, bill {invoiceNo} ₹{amount}' },
+      customFields: { items: [{ label: 'Salt Group', showOnBill: true }], customers: [{ label: 'Route', showOnBill: true }] },
+      invoiceConfig: { printLanguage: 'gu', dateFormat: 'dd-mmm-yyyy', numberFormat: 'plain', fontFamily: 'Calibri', showUpiQr: true, docTitles: { receipt: 'Money Receipt' } },
+      printFormat: 'a5'
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.billDefaults.dueDays).toBe(45);
+    expect(set.body.customFields.items[0].key).toBe('salt_group');
+    expect(set.body.invoiceConfig.docTitles.receipt).toBe('Money Receipt');
+    expect(set.body.printFormat).toBe('a5');
+    for (const bad of [{ billDefaults: { gstRate: 7 } }, { billDefaults: { printCopies: 5 } }, { invoiceConfig: { fontFamily: 'Comic Sans' } }, { invoiceConfig: { printLanguage: 'fr' } },
+      { customFields: { items: [{ label: 'A' }, { label: 'a' }] } }, { printFormat: 'a3' }]) {
+      expect((await owner(api().put(`/api/stores/${s._id}`)).send(bad)).status).toBe(400);
+    }
+    // new items take the store defaults; extra field values are kept, unknown keys dropped
+    const p = await owner(api().post('/api/products')).send({ storeId: s._id, name: 'Default Box', price: 100, customFields: { salt_group: 'Antacid', hacker: 'x' } });
+    expect(p.status).toBe(201);
+    expect(p.body.gstRate).toBe(12);
+    expect(p.body.unit).toBe('Box');
+    expect(p.body.customFields).toEqual({ salt_group: 'Antacid' });
+    const c = await owner(api().post('/api/customers')).send({ storeId: s._id, name: 'Route Buyer', state: 'Gujarat', customFields: { route: 'North-2' } });
+    expect(c.body.customFields.route).toBe('North-2');
+    // the bill copies them and uses the default due days
+    await owner(api().post(`/api/products/${p.body._id}/adjust-stock`)).send({ qty: 10, reason: 'count' });
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: s._id, customerId: c.body._id, invoiceMode: 'Credit', lines: [{ productId: p.body._id, qty: 1, rate: 100 }] });
+    expect(inv.status).toBe(201);
+    expect(inv.body.lines[0].customFields.salt_group).toBe('Antacid');
+    expect(inv.body.customerCustomFields.route).toBe('North-2');
+    expect(Math.round((new Date(inv.body.dueDate) - new Date(inv.body.date)) / 86400000)).toBe(45);
+
+    // Excel: the extra fields are columns in export / template and are imported
+    const ExcelJS = require('exceljs');
+    const bin = (r) => r.buffer(true).parse((res, cb) => { const ch = []; res.on('data', x => ch.push(x)); res.on('end', () => cb(null, Buffer.concat(ch))); });
+    const ex = await bin(owner(api().get(`/api/data/export/items?storeId=${s._id}`)));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(ex.body);
+    const headers = [];
+    wb.worksheets[0].getRow(1).eachCell(cell => headers.push(String(cell.value)));
+    expect(headers.includes('Salt Group')).toBe(true);
+    const col = headers.indexOf('Salt Group') + 1;
+    wb.worksheets[0].getRow(2).getCell(col).value = 'Antacid Plus';
+    const imp = await owner(api().post('/api/data/import/items')).send({ storeId: s._id, fileName: 'x.xlsx', fileBase64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64'), dryRun: false, updateExisting: true });
+    expect(imp.body.errors).toHaveLength(0);
+    expect((await owner(api().get(`/api/products/${p.body._id}`))).body.customFields.salt_group).toBe('Antacid Plus');
+    // settings export carries all of it to another store
+    const file = (await owner(api().get(`/api/stores/${s._id}/settings-export`))).body;
+    expect(file.settings.billDefaults.unit).toBe('Box');
+    expect(file.settings.customFields.customers[0].label).toBe('Route');
+  });
+
   test('PIN lock: server ignores role header without a valid session', async () => {
     if (!up) return;
     const set = await owner(api().post('/api/system/set-pins')).send({ storeId: ctx.store._id, ownerPin: '4321' });
@@ -312,7 +774,7 @@ describe('Offline store end-to-end flow', () => {
     expect(pending.status).toBe(200);
     const batch = pending.body[0];
     expect(batch.invoices.length).toBeGreaterThan(0);
-    expect(batch.purchaseBills.length).toBe(1);
+    expect(batch.purchaseBills.length).toBeGreaterThan(0);
     expect(batch.store.rolePins).toBeUndefined();
     const ack = await api().post('/api/agent/ack').set('Authorization', `Bearer ${t2.body.rawToken}`)
       .send({ docId: batch.invoices[0]._id, docType: 'invoice', status: 'synced' });

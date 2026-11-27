@@ -3,7 +3,8 @@ const mongoose = require('mongoose');
 const STOCK_TX_TYPES = [
   'Opening Stock', 'Sales Invoice', 'Invoice Edited', 'Invoice Cancelled',
   'Purchase Inward', 'Sales Return', 'Purchase/Expiry Return', 'Expiry Write-Off',
-  'Stock Adjustment',
+  'Stock Adjustment', 'Purchase Edited', 'Purchase Cancelled', 'Return Cancelled',
+  'Moved to Expiry Stock', 'Moved to Saleable Stock',
   // legacy values kept so records created by older versions still validate
   'Purchase Entry', 'Manual Adjustment', 'Return'
 ];
@@ -17,8 +18,10 @@ const stockTransactionSchema = new mongoose.Schema({
   variantLabel: { type: String, default: '' },
   type: { type: String, enum: STOCK_TX_TYPES, default: 'Sales Invoice' },
   reference: { type: String, default: '' }, // e.g. invoice / bill / note number
+  // saleable = normal stock; damaged = the separate expiry / breakage stock
+  bucket: { type: String, enum: ['saleable', 'damaged'], default: 'saleable' },
   qtyChange: { type: Number, required: true }, // negative = out, positive = in
-  balance: { type: Number, required: true }, // product stock right after this movement
+  balance: { type: Number, required: true }, // stock of that bucket right after this movement
   note: { type: String, default: '' },
   actorName: { type: String, default: '' }
 }, { timestamps: true });

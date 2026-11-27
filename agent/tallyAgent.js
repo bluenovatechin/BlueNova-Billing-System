@@ -124,8 +124,9 @@ async function syncOnce() {
     if (liveInvoices.length || purchaseBills.length || returnNotes.length || voucherEntries.length) {
       // Masters first (parties, ledgers, units, stock items). Ones that already exist come back
       // as errors; that's expected and harmless.
+      const live = (list) => list.filter(d => !d.isCancelled);
       const mastersResp = await postTally(buildMastersEnvelope({
-        store, ledgerMap, invoices: liveInvoices, purchaseBills, returnNotes, voucherEntries
+        store, ledgerMap, invoices: liveInvoices, purchaseBills: live(purchaseBills), returnNotes: live(returnNotes), voucherEntries: live(voucherEntries)
       }));
       const m = parseImportResponse(mastersResp);
       log(`  masters: created ${m.created}, altered ${m.altered}, skipped/errors ${m.errors}`);

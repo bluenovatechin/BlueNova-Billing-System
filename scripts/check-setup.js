@@ -33,14 +33,45 @@ require('dotenv').config({ path: envPath, quiet: true });
   let ok = true;
   const mongoose = require('mongoose');
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/store_billing_tally';
-  try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+  const tryConnect = async (ms) => {
+    try {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: ms });
+      await mongoose.disconnect();
+      return true;
+    } catch (err) {
+      return err;
+    }
+  };
+
+  let result = await tryConnect(4000);
+  // MongoDB installed as a plain folder (not a Windows service): start it ourselves
+  const exe = process.env.MONGOD_EXE;
+  if (result !== true && exe && fs.existsSync(exe)) {
+    const dbPath = process.env.MONGOD_DBPATH || path.join(path.dirname(path.dirname(path.dirname(exe))), 'data');
+    const logPath = process.env.MONGOD_LOGPATH || path.join(path.dirname(dbPath), 'log', 'mongod.log');
+    fs.mkdirSync(dbPath, { recursive: true });
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    console.log('… Starting MongoDB');
+    const { spawn } = require('child_process');
+    const child = spawn(exe, ['--dbpath', dbPath, '--logpath', logPath, '--logappend', '--bind_ip', '127.0.0.1', '--port', '27017'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    child.unref();
+    for (let i = 0; i < 10 && result !== true; i++) {
+      await new Promise(r => setTimeout(r, 1500));
+      result = await tryConnect(1500);
+    }
+  }
+
+  if (result === true) {
     console.log('✔ MongoDB is running');
-    await mongoose.disconnect();
-  } catch (err) {
+  } else {
     ok = false;
-    console.log('✘ MongoDB is not reachable:', err.message);
-    console.log('  Open "Services" (services.msc), find "MongoDB Server" and click Start. Set Startup type = Automatic.');
+    console.log('✘ MongoDB is not reachable:', result.message);
+    console.log('  If MongoDB is installed as a service: open "Services" (services.msc), start "MongoDB Server", set Startup type = Automatic.');
+    console.log('  If MongoDB is a plain folder: set MONGOD_EXE in .env to the full path of mongod.exe.');
   }
   if (!fs.existsSync(path.join(root, 'client', 'dist', 'index.html'))) {
     ok = false;

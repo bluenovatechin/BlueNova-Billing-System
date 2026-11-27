@@ -15,6 +15,10 @@ const returnRoutes = require('./routes/returns');
 const voucherRoutes = require('./routes/vouchers');
 const reportRoutes = require('./routes/reports');
 const systemRoutes = require('./routes/audit');
+const supplierRoutes = require('./routes/suppliers');
+const dataRoutes = require('./routes/data');
+const accountRoutes = require('./routes/accounts');
+const assetRoutes = require('./routes/assets');
 const { attachActor } = require('./middleware/rbac');
 
 const app = express();
@@ -26,6 +30,9 @@ app.use(express.json({ limit: '20mb' }));
 
 // The Tally agent authenticates with its own token; it doesn't need a user role.
 app.use('/api/agent', agentRoutes);
+
+// Store images for <img> tags (no session header possible there)
+app.use('/api/assets', assetRoutes);
 
 app.use('/api', attachActor);
 
@@ -45,6 +52,9 @@ app.use('/api/returns', returnRoutes);
 app.use('/api/vouchers', voucherRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/system', systemRoutes);
+app.use('/api/suppliers', supplierRoutes);
+app.use('/api/data', dataRoutes);
+app.use('/api/accounts', accountRoutes);
 
 // Unknown API path -> JSON 404 (never the HTML page)
 app.use('/api', (req, res) => {

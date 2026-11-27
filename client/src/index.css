@@ -859,6 +859,9 @@ button, input, select, textarea {
   .pos { grid-template-columns: minmax(0, 1fr) 305px; }
 }
 
+/* Pharma A4 bill: always the full height of an A4 page (on screen as a preview, on paper exactly) */
+.pharma-sheet { width: 194mm; min-height: 279mm; margin: 0 auto; background: #fff; }
+
 /* ---------------------------------------------------------------- print */
 .print-sheet { background: #fff; color: #0f172a; }
 .print-sheet table { color: #0f172a; }
@@ -880,6 +883,7 @@ button, input, select, textarea {
   }
   .print-area .print-sheet { border-color: #0f172a; box-shadow: none; }
   .print-area.thermal { width: 76mm; }
+  .print-area.a4-full .pharma-sheet { width: 100%; height: 279mm; min-height: 0; }
   .no-print { display: none !important; }
   .ms-modal-backdrop, .modal-overlay { position: static; background: none; backdrop-filter: none; padding: 0; }
   .modal-content, .ms-modal { box-shadow: none; border: none; max-height: none; overflow: visible; }

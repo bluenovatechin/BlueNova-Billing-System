@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { Invoice, PurchaseBill, ReturnNote, Product } = require('../models');
+const { Invoice, PurchaseBill, ReturnNote, Product, Customer, Supplier, VoucherEntry } = require('../models');
 const { requireRole } = require('../middleware/rbac');
 const { handle, dateRangeFilter, round2, httpError } = require('../utils/http');
+const { parseExpirySortable } = require('../../shared/batchFefo');
 
 const OWNER_CA = requireRole('owner', 'ca');
 // Inter-state B2C invoices above this value are reported invoice-wise (B2CL) in GSTR-1
@@ -52,6 +53,7 @@ router.get('/outstanding', OWNER_CA, handle(async (req, res) => {
       date: inv.date,
       dueDate: inv.dueDate,
       customerName: inv.customerName,
+      customerId: inv.customerId,
       customerPhone: inv.customerPhone,
       grandTotal: total,
       paidAmount: paid,
@@ -61,7 +63,7 @@ router.get('/outstanding', OWNER_CA, handle(async (req, res) => {
     });
   }
 
-  const purchases = await PurchaseBill.find({ storeId }).sort({ date: -1 });
+  const purchases = await PurchaseBill.find({ storeId, isCancelled: { $ne: true } }).sort({ date: -1 });
   const payables = [];
   for (const pur of purchases) {
     const total = Number(pur.totals?.grandTotal || 0);
@@ -76,6 +78,7 @@ router.get('/outstanding', OWNER_CA, handle(async (req, res) => {
       date: pur.date,
       dueDate: pur.dueDate,
       supplierName: pur.supplierName,
+      supplierId: pur.supplierId,
       grandTotal: total,
       paidAmount: paid,
       debitedAmount: debited,
@@ -83,10 +86,28 @@ router.get('/outstanding', OWNER_CA, handle(async (req, res) => {
     });
   }
 
+  // Balances brought over from the old software, shown as one "Opening" row per party
+  for (const c of await Customer.find({ storeId, $expr: { $gt: ['$openingBalance', { $add: ['$openingPaid', 0.5] }] } })) {
+    const balance = round2(c.openingBalance - (c.openingPaid || 0));
+    const daysOverdue = Math.max(0, Math.floor((now - new Date(c.createdAt)) / 86400000));
+    aging[daysOverdue <= 30 ? 'days30' : daysOverdue <= 60 ? 'days60' : 'days90Plus'] += balance;
+    receivables.push({ _id: `opening-${c._id}`, isOpening: true, invoiceNo: 'OPENING', date: c.createdAt, customerName: c.name, customerId: c._id, customerPhone: c.phone, grandTotal: c.openingBalance, paidAmount: c.openingPaid || 0, creditedAmount: 0, balance, daysOverdue });
+  }
+  for (const sp of await Supplier.find({ storeId, $expr: { $gt: ['$openingBalance', { $add: ['$openingPaid', 0.5] }] } })) {
+    payables.push({ _id: `opening-${sp._id}`, isOpening: true, billNo: 'OPENING', supplierBillNo: '', date: sp.createdAt, supplierName: sp.name, supplierId: sp._id, grandTotal: sp.openingBalance, paidAmount: sp.openingPaid || 0, debitedAmount: 0, balance: round2(sp.openingBalance - (sp.openingPaid || 0)) });
+  }
+  // Advances: received / paid but not yet adjusted against any bill
+  const adv = async (Model, extra) => round2((await Model.find({ storeId, isCancelled: { $ne: true }, onAccount: { $gt: 0.005 }, ...extra })).reduce((t, d) => t + Number(d.onAccount || 0), 0));
+  const advances = {
+    customers: round2(await adv(VoucherEntry, { voucherType: 'Receipt' }) + await adv(ReturnNote, { noteType: 'credit_note' })),
+    suppliers: round2(await adv(VoucherEntry, { voucherType: 'Payment' }) + await adv(ReturnNote, { noteType: 'debit_note' }))
+  };
+
   for (const k of Object.keys(aging)) aging[k] = round2(aging[k]);
   res.json({
-    totalReceivable: round2(receivables.reduce((s, r) => s + r.balance, 0)),
-    totalPayable: round2(payables.reduce((s, p) => s + p.balance, 0)),
+    totalReceivable: round2(receivables.reduce((s, r) => s + r.balance, 0) - advances.customers),
+    totalPayable: round2(payables.reduce((s, p) => s + p.balance, 0) - advances.suppliers),
+    advances,
     aging,
     receivables,
     payables
@@ -112,8 +133,8 @@ router.get('/gst', OWNER_CA, handle(async (req, res) => {
   const filter = baseFilter(req);
   const [allInvoices, purchases, returns] = await Promise.all([
     Invoice.find(filter).sort({ date: 1, invoiceNo: 1 }),
-    PurchaseBill.find(filter),
-    ReturnNote.find(filter)
+    PurchaseBill.find({ ...filter, isCancelled: { $ne: true } }),
+    ReturnNote.find({ ...filter, isCancelled: { $ne: true } })
   ]);
   const invoices = allInvoices.filter(i => !i.isCancelled);
   const creditNotes = returns.filter(r => r.noteType === 'credit_note');
@@ -261,7 +282,7 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
 
   const [invoices, creditNotes] = await Promise.all([
     Invoice.find({ ...filter, isCancelled: false }),
-    ReturnNote.find({ ...filter, noteType: 'credit_note' })
+    ReturnNote.find({ ...filter, noteType: 'credit_note', isCancelled: { $ne: true } })
   ]);
   const itemStats = new Map();
   let totalRevenue = 0;
@@ -325,6 +346,77 @@ router.get('/reorder', handle(async (req, res) => {
     });
   }
   res.json({ totalItems: low.length, byManufacturer: grouped });
+}));
+
+/**
+ * Expiry report: batches already expired or expiring within `months`, plus everything in
+ * expiry / breakage stock, with the company and the supplier it came from (what to send back to whom).
+ */
+router.get('/expiry', OWNER_CA, handle(async (req, res) => {
+  const { storeId } = req.query;
+  if (!storeId) throw httpError(400, 'storeId is required');
+  const months = Math.max(0, Math.min(24, Number(req.query.months ?? 3)));
+  const now = new Date();
+  const thisYm = now.getFullYear() * 100 + now.getMonth() + 1;
+  const limit = new Date(now.getFullYear(), now.getMonth() + months, 1);
+  const limitYm = limit.getFullYear() * 100 + limit.getMonth() + 1;
+  const monthsLeft = (ym) => (Math.floor(ym / 100) - now.getFullYear()) * 12 + (ym % 100) - (now.getMonth() + 1);
+
+  const products = await Product.find({ storeId, $or: [{ 'batches.qty': { $gt: 0 } }, { damagedStock: { $gt: 0 } }] });
+  // Last supplier of each item + batch (from purchase bills)
+  const purchases = await PurchaseBill.find({ storeId, isCancelled: { $ne: true } }).sort({ date: 1 }).select('supplierName supplierId date billNo lines.productId lines.batchNo');
+  const supplierOf = new Map();
+  for (const pb of purchases) {
+    for (const l of pb.lines || []) {
+      if (!l.productId) continue;
+      const v = { supplierName: pb.supplierName, supplierId: pb.supplierId, billNo: pb.billNo };
+      supplierOf.set(`${l.productId}|${String(l.batchNo || '').toUpperCase()}`, v);
+      supplierOf.set(`${l.productId}|`, v);
+    }
+  }
+  const rows = [];
+  for (const p of products) {
+    const company = p.manufacturer || p.mfg || '';
+    const push = (b, kind) => {
+      const ym = parseExpirySortable(b.expiryDate);
+      const sup = supplierOf.get(`${p._id}|${String(b.batchNo || '').toUpperCase()}`) || supplierOf.get(`${p._id}|`) || {};
+      const rate = Number(b.purchaseRate || p.purchaseRate || 0);
+      rows.push({
+        productId: p._id,
+        name: p.name,
+        packSize: p.packSize || p.pack || '',
+        company,
+        supplierName: sup.supplierName || '',
+        supplierId: sup.supplierId || null,
+        batchNo: b.batchNo,
+        expiryDate: b.expiryDate || '',
+        monthsLeft: ym === 999912 ? null : monthsLeft(ym),
+        stock: kind,
+        status: kind === 'damaged' ? 'In expiry stock' : (ym < thisYm ? 'Expired' : 'Expiring'),
+        qty: round2(b.qty),
+        mrp: Number(b.mrp || p.mrp || 0),
+        purchaseRate: rate,
+        gstRate: p.gstRate,
+        value: round2(Number(b.qty) * rate)
+      });
+    };
+    for (const b of p.batches || []) {
+      if (!(Number(b.qty) > 0) || !b.expiryDate) continue;
+      if (parseExpirySortable(b.expiryDate) < limitYm) push(b, 'saleable');
+    }
+    for (const b of p.damagedBatches || []) if (Number(b.qty) > 0) push(b, 'damaged');
+  }
+  rows.sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name) || String(a.expiryDate).localeCompare(String(b.expiryDate)));
+  const sum = (f) => round2(rows.filter(f).reduce((t, r) => t + r.value, 0));
+  res.json({
+    months,
+    rows,
+    totals: {
+      expired: sum(r => r.status === 'Expired'),
+      expiring: sum(r => r.status === 'Expiring'),
+      damaged: sum(r => r.stock === 'damaged')
+    }
+  });
 }));
 
 module.exports = router;

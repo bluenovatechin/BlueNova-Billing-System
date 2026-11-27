@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import Sidebar, { MENU } from './components/Sidebar';
+import Sidebar, { MENU, menuFor } from './components/Sidebar';
 import TopHeader, { ShortcutsModal } from './components/TopHeader';
 import SetupWizard from './components/SetupWizard';
 import DashboardOverview from './components/DashboardOverview';
@@ -13,6 +13,8 @@ import PurchaseBillsScreen from './components/PurchaseBillsScreen';
 import ReturnsNotesScreen from './components/ReturnsNotesScreen';
 import PaymentsAndExpensesScreen from './components/PaymentsAndExpensesScreen';
 import ReportsAndGstScreen from './components/ReportsAndGstScreen';
+import SuppliersScreen from './components/SuppliersScreen';
+import ExpiryStockScreen from './components/ExpiryStockScreen';
 import InvoicePrintModal from './components/InvoicePrintModal';
 import { ToastHost, Modal, toast } from './components/ui';
 import { api, session } from './api';
@@ -65,7 +67,20 @@ export default function App() {
     () => stores.find(s => s._id === currentStoreId) || stores[0] || null,
     [stores, currentStoreId]
   );
-  const profile = getProfile(currentStore?.businessType);
+  // The industry profile with the store's own defaults (Settings → Defaults) laid over it
+  const profile = useMemo(() => {
+    const base = getProfile(currentStore?.businessType);
+    const d = currentStore?.billDefaults || {};
+    return {
+      ...base,
+      units: d.unit && !(base.units || []).includes(d.unit) ? [d.unit, ...(base.units || [])] : base.units,
+      defaults: {
+        ...base.defaults,
+        ...(d.gstRate !== null && d.gstRate !== undefined && d.gstRate !== '' ? { gstRate: Number(d.gstRate) } : {}),
+        ...(d.unit ? { unit: d.unit } : {})
+      }
+    };
+  }, [currentStore?.businessType, currentStore?.billDefaults]);
 
   // ---------------------------------------------------------------- boot
   const loadStores = useCallback(async () => {
@@ -111,6 +126,9 @@ export default function App() {
   useEffect(() => {
     applyBrandColor(currentStore?.themeColor);
   }, [currentStore?.themeColor]);
+  useEffect(() => {
+    document.title = currentStore ? `${currentStore.appName || 'BlueNova'} · ${currentStore.name}` : 'BlueNova Billing';
+  }, [currentStore?.appName, currentStore?.name]);
 
   const toggleTheme = () => {
     const next = effectiveTheme === 'dark' ? 'light' : 'dark';
@@ -153,15 +171,15 @@ export default function App() {
   // Keep the visible tab allowed for the current role
   useEffect(() => {
     const item = MENU.find(m => m.id === activeTab);
-    if (item && !item.roles.includes(userRole)) setActiveTab('dashboard');
-  }, [userRole, activeTab]);
+    if (item && !menuFor(userRole, profile, currentStore).some(m => m.id === item.id)) setActiveTab('dashboard');
+  }, [userRole, activeTab, profile, currentStore]);
 
   // Alt+letter opens a screen; "?" shows the shortcut list
   useEffect(() => {
     const onKey = (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (e.altKey && !e.ctrlKey && !e.metaKey && /^[a-z]$/i.test(e.key)) {
-        const item = MENU.find(m => m.key === e.key.toUpperCase() && m.roles.includes(userRole));
+        const item = menuFor(userRole, profile, currentStore).find(m => m.key === e.key.toUpperCase());
         if (item) {
           e.preventDefault();
           if (item.id !== 'generate-bill') setEditingInvoice(null);
@@ -174,7 +192,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [userRole]);
+  }, [userRole, profile, currentStore]);
 
   const onRoleChanged = ({ role, name }) => {
     const item = MENU.find(m => m.id === activeTab);
@@ -320,6 +338,12 @@ export default function App() {
 
           {activeTab === 'reports-gst' && <ReportsAndGstScreen {...common} />}
 
+          {activeTab === 'suppliers' && <SuppliersScreen {...common} />}
+
+          {activeTab === 'expiry-stock' && (
+            <ExpiryStockScreen {...common} onRefresh={() => { refreshMasters(); bumpData(); }} />
+          )}
+
           {activeTab === 'medicines-db' && (
             <ItemsScreen {...common} products={products} onRefresh={refreshMasters} />
           )}
@@ -352,7 +376,7 @@ export default function App() {
         />
       )}
 
-      {showKeys && <ShortcutsModal userRole={userRole} profile={profile} onClose={() => setShowKeys(false)} />}
+      {showKeys && <ShortcutsModal userRole={userRole} profile={profile} store={currentStore} onClose={() => setShowKeys(false)} />}
 
       {addingStore && (
         <Modal title={t('Add another store')} onClose={() => setAddingStore(false)} width={760}>

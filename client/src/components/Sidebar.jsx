@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Sparkles, LayoutDashboard, FilePlus2, FileText, Package, TableProperties, Users, Settings,
-  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3
+  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2
 } from 'lucide-react';
 import { useT } from '../prefs';
 
@@ -15,15 +15,24 @@ export const MENU = [
   { id: 'buyers-stores', label: 'Customers', icon: Users, group: 'Sales', key: 'C', roles: ['owner', 'salesperson'] },
   { id: 'medicines-db', label: 'Items', icon: Package, group: 'Stock', key: 'T', roles: ['owner', 'salesperson'], profileLabel: 'itemsMenuLabel' },
   { id: 'purchase-bills', label: 'Purchase Bills', icon: ShoppingBag, group: 'Stock', key: 'P', roles: ['owner', 'ca'] },
+  { id: 'suppliers', label: 'Suppliers', icon: Truck, group: 'Stock', key: 'U', roles: ['owner', 'ca'] },
+  { id: 'expiry-stock', label: 'Expiry Stock', icon: CalendarX2, group: 'Stock', key: 'E', roles: ['owner', 'ca'], feature: 'expiry' },
   { id: 'stock-register', label: 'Stock Register', icon: TableProperties, group: 'Stock', key: 'S', roles: ['owner', 'salesperson', 'ca'] },
   { id: 'payments-expenses', label: 'Payments & Udhaar', icon: Wallet, group: 'Accounts', key: 'Y', roles: ['owner', 'ca'] },
   { id: 'reports-gst', label: 'Reports & GST', icon: BarChart3, group: 'Accounts', key: 'R', roles: ['owner', 'ca'] },
   { id: 'settings-backup', label: 'Settings & Backup', icon: Settings, group: 'System', key: 'G', roles: ['owner', 'ca'] }
 ];
 
+/** Screens this role may open in this kind of store (some exist only for e.g. expiry-tracked stock). */
+export const menuFor = (userRole, profile, store) => MENU
+  .filter(m => m.roles.includes(userRole) && (!m.feature || profile?.features?.[m.feature]) && !store?.menuConfig?.[m.id]?.hidden)
+  .map(m => (store?.menuConfig?.[m.id]?.label ? { ...m, customLabel: store.menuConfig[m.id].label } : m));
+/** The name shown for a screen: the store's own name for it, else the industry name, else the default. */
+export const menuLabel = (m, profile, t) => m.customLabel || (m.profileLabel ? t(profile?.[m.profileLabel] || m.label) : t(m.label));
+
 export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollapsed, userRole = 'owner', profile, store }) {
   const t = useT();
-  const items = MENU.filter(m => m.roles.includes(userRole));
+  const items = menuFor(userRole, profile, store);
   const groups = [];
   for (const item of items) {
     const g = groups.find(x => x.name === item.group);
@@ -38,7 +47,7 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
           {store?.logoUrl
             ? <img src={store.logoUrl} alt="" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }} />
             : <Sparkles size={20} style={{ color: 'var(--primary)' }} />}
-          {!collapsed && <span>BlueNova</span>}
+          {!collapsed && <span>{store?.appName || 'BlueNova'}</span>}
         </div>
         <button className="sidebar-toggle-btn" onClick={() => setCollapsed(!collapsed)} title={collapsed ? t('Expand') : t('Collapse')}>
           {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
@@ -52,7 +61,7 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
             {g.name && collapsed && <div className="nav-group-sep" />}
             {g.items.map(item => {
               const Icon = item.icon;
-              const label = item.profileLabel ? t(profile?.[item.profileLabel] || item.label) : t(item.label);
+              const label = menuLabel(item, profile, t);
               return (
                 <button
                   key={item.id}

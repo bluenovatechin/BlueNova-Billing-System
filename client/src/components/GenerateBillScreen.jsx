@@ -6,6 +6,7 @@ import { GST_RATES, STATES, stateByName, variantLabelOf, daysToExpiry } from '..
 import { inr, localDateStr, addDays } from '../utils/format';
 import { Modal, Field, ComboBox, toast } from './ui';
 import { useT } from '../prefs';
+import { fillTemplate, templateOf } from '../utils/printFormat';
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 let rowSeq = 1;
@@ -15,7 +16,18 @@ function blankBuyer(state) {
   return { name: '', phone: '', gstin: '', state, address: '', dlNumber: '', area: '', buyerId: '' };
 }
 
+/** Earliest-expiry batch that still has stock and is not expired (what FEFO would sell first). */
+function fefoBatch(p) {
+  return (p.batches || [])
+    .filter(b => Number(b.qty) > 0)
+    .map(b => ({ ...b, days: daysToExpiry(b.expiryDate) }))
+    .filter(b => b.days === null || b.days >= 0)
+    .sort((a, b) => (a.days ?? 99999) - (b.days ?? 99999))[0] || null;
+}
+
 function rowFromProduct(p, profile, extra = {}) {
+  // Pharma / FMCG: start on the FEFO batch with that batch's own rate and MRP
+  const b = profile.features.batch && !extra.variantLabel ? fefoBatch(p) : null;
   return {
     key: rowSeq++,
     productId: p._id,
@@ -29,11 +41,13 @@ function rowFromProduct(p, profile, extra = {}) {
     warrantyMonths: profile.features.warranty && p.warrantyMonths ? String(p.warrantyMonths) : '',
     qty: '1',
     free: '',
-    rate: String(p.price ?? p.saleRate ?? 0),
-    mrp: String(p.mrp || ''),
+    rate: String(b && Number(b.saleRate) > 0 ? b.saleRate : (p.price ?? p.saleRate ?? 0)),
+    mrp: String((b && Number(b.mrp) > 0 ? b.mrp : p.mrp) || ''),
+    schemePercent: '',
     discountPercent: '',
     gstRate: String(p.gstRate ?? profile.defaults.gstRate),
     taxInclusive: Boolean(p.taxInclusive),
+    ...(b ? { batchNo: b.batchNo, expiryDate: b.expiryDate || '' } : {}),
     ...extra
   };
 }
@@ -41,7 +55,7 @@ function rowFromProduct(p, profile, extra = {}) {
 function freeRow(name, profile) {
   return {
     key: rowSeq++, productId: '', name, hsn: profile.defaults.hsn || '', unit: profile.defaults.unit, batchNo: '', expiryDate: '',
-    variantLabel: '', serialNo: '', warrantyMonths: '', qty: '1', free: '', rate: '', mrp: '', discountPercent: '',
+    variantLabel: '', serialNo: '', warrantyMonths: '', qty: '1', free: '', rate: '', mrp: '', schemePercent: '', discountPercent: '',
     gstRate: String(profile.defaults.gstRate), taxInclusive: false
   };
 }
@@ -52,7 +66,8 @@ function calcLine(r, isInterState) {
   const rate = Number(r.rate || 0);
   const gstRate = Number(r.gstRate || 0);
   const gross = qty * rate;
-  const discount = Number(r.discountPercent || 0) > 0 ? round2(gross * Number(r.discountPercent) / 100) : 0;
+  const kept = (1 - Number(r.schemePercent || 0) / 100) * (1 - Number(r.discountPercent || 0) / 100);
+  const discount = kept < 1 ? round2(gross * (1 - kept)) : 0;
   const net = gross - discount;
   const taxable = r.taxInclusive ? round2(gstRate ? (net * 100) / (100 + gstRate) : net) : round2(net);
   const cgst = isInterState ? 0 : round2(taxable * (gstRate / 2) / 100);
@@ -60,7 +75,7 @@ function calcLine(r, isInterState) {
   return { gross, discount, taxable, cgst, sgst: cgst, igst, total: round2(taxable + cgst + cgst + igst), gstRate };
 }
 
-export default function GenerateBillScreen({ store, profile, customers, products, editingInvoice, onDone, onCancelEdit, onCustomerAdded }) {
+export default function GenerateBillScreen({ store, profile, userRole, customers, products, editingInvoice, onDone, onCancelEdit, onCustomerAdded }) {
   const t = useT();
   const f = profile.features;
   const isEdit = Boolean(editingInvoice);
@@ -68,8 +83,8 @@ export default function GenerateBillScreen({ store, profile, customers, products
 
   // ---------------------------------------------------------------- state
   const [invoiceDate, setInvoiceDate] = useState(today);
-  const [dueDate, setDueDate] = useState(addDays(today, 21));
-  const [invoiceMode, setInvoiceMode] = useState('Cash');
+  const [dueDate, setDueDate] = useState(addDays(today, store.billDefaults?.dueDays ?? 21));
+  const [invoiceMode, setInvoiceMode] = useState(store.billDefaults?.billMode || 'Cash');
   const [taxSystem, setTaxSystem] = useState('Auto (Based on GSTIN)');
   const [transporterName, setTransporterName] = useState('');
   const [lrNumber, setLrNumber] = useState('');
@@ -132,6 +147,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
       free: l.free ? String(l.free) : '',
       rate: String(l.rate),
       mrp: l.mrp ? String(l.mrp) : '',
+      schemePercent: l.schemePercent ? String(l.schemePercent) : '',
       discountPercent: l.discountPercent ? String(l.discountPercent) : '',
       gstRate: String(l.gstRate),
       taxInclusive: Boolean(l.taxInclusive)
@@ -195,6 +211,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
       free: Number(r.free || 0),
       rate: Number(r.rate || 0),
       mrp: Number(r.mrp || 0),
+      schemePercent: Number(r.schemePercent || 0),
       discountPercent: Number(r.discountPercent || 0),
       gstRate: Number(r.gstRate === '' ? profile.defaults.gstRate : r.gstRate),
       taxInclusive: Boolean(r.taxInclusive)
@@ -251,7 +268,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
     const label = variant ? variantLabelOf(variant) : '';
     setRows(prev => {
       // Scanning the same item again adds 1 (not for serial-numbered goods)
-      const same = !f.serial && prev.find(r => r.productId === p._id && r.variantLabel === label && !r.batchNo);
+      const same = !f.serial && prev.find(r => r.productId === p._id && r.variantLabel === label);
       if (same) {
         focusQtyKey.current = same.key;
         return prev.map(r => (r.key === same.key ? { ...r, qty: String(Number(r.qty || 0) + 1) } : r));
@@ -287,7 +304,18 @@ export default function GenerateBillScreen({ store, profile, customers, products
       || (c.gstin || '').toLowerCase().includes(q) || (c.area || '').toLowerCase().includes(q)).slice(0, 30);
   }, [customers, custQuery]);
 
+  // Buyer's running balance and credit limit, shown on the customer card
+  const [custBal, setCustBal] = useState(null);
+  useEffect(() => {
+    setCustBal(null);
+    if (!customerId || isEdit) return;
+    api.getPartyBalance(store._id, 'customer', customerId).then(setCustBal).catch(() => {});
+  }, [customerId, isEdit, store._id]);
+  const afterBill = custBal ? round2(custBal.balance + Math.max(0, balance)) : 0;
+  const overLimit = Boolean(custBal && custBal.creditLimit > 0 && balance > 0.5 && afterBill > custBal.creditLimit + 0.5);
+
   const selectCustomer = (c) => {
+    if (Number(c.creditDays) > 0) setDueDate(addDays(invoiceDate, Number(c.creditDays)));
     setCustomerId(c._id);
     setBuyer({ name: c.name, phone: c.phone || '', gstin: c.gstin || '', state: c.state || store.state, address: c.address || '', dlNumber: c.dlNumber || '', area: c.area || '', buyerId: c.buyerId || '' });
     setCustQuery('');
@@ -312,8 +340,9 @@ export default function GenerateBillScreen({ store, profile, customers, products
     setWarnings([]);
     setServerError('');
     setWalkIn();
-    setInvoiceMode('Cash');
+    setInvoiceMode(store.billDefaults?.billMode || 'Cash');
     setInvoiceDate(localDateStr());
+    setDueDate(addDays(localDateStr(), store.billDefaults?.dueDays ?? 21));
     setTimeout(() => searchRef.current?.focus(), 50);
   };
 
@@ -329,6 +358,16 @@ export default function GenerateBillScreen({ store, profile, customers, products
     }
     if (!isEdit && balance > 0.5 && !customerId && !buyer.name.trim()) {
       return toast.error(t('This bill is not fully paid. Enter the customer name and phone (or pick a saved customer) to record the udhaar.'));
+    }
+
+    let overrideCreditLimit = false;
+    if (!isEdit && overLimit) {
+      const msg = t('{name} will owe {amt} after this bill — credit limit is {limit}.', { name: buyer.name, amt: inr(afterBill), limit: inr(custBal.creditLimit, 0) });
+      if (store.creditLimitAction === 'block') {
+        if (userRole !== 'owner') return toast.error(`${msg} ${t('Take payment, or ask the Owner to allow it.')}`);
+        if (!window.confirm(`${msg}\n\n${t('Allow this bill anyway?')}`)) return;
+        overrideCreditLimit = true;
+      } else if (!window.confirm(`${msg}\n\n${t('Save the bill anyway?')}`)) return;
     }
 
     savingRef.current = true;
@@ -352,7 +391,8 @@ export default function GenerateBillScreen({ store, profile, customers, products
           paymentMode: invoiceMode.toLowerCase(),
           paidNow: paidNow === '' ? undefined : Number(paidNow),
           taxSystem,
-          lines
+          lines,
+          ...(overrideCreditLimit ? { overrideCreditLimit: true } : {})
         });
         toast.success(t('Invoice {no} saved (₹{amt}). Queued for Tally.', { no: inv.invoiceNo, amt: inv.totals.grandTotal }));
         setLastSaved(inv);
@@ -382,7 +422,12 @@ export default function GenerateBillScreen({ store, profile, customers, products
   }, []);
 
   const shareWhatsApp = (inv) => {
-    const text = `*${store.name}*\nInvoice: ${inv.invoiceNo}\nDate: ${new Date(inv.date).toLocaleDateString('en-IN')}\nAmount: ₹${inv.totals.grandTotal.toFixed(2)}\n${numberToWordsINR(inv.totals.grandTotal)}${inv.paymentStatus !== 'paid' ? `\nBalance due: ₹${(inv.totals.grandTotal - (inv.paidAmount || 0)).toFixed(2)}` : ''}\nThank you!`;
+    const bal = Math.max(0, inv.totals.grandTotal - (inv.paidAmount || 0) - (inv.creditedAmount || 0));
+    const text = fillTemplate(templateOf(store, 'invoice'), {
+      store: store.name, customer: inv.customerName, invoiceNo: inv.invoiceNo, date: new Date(inv.date).toLocaleDateString('en-IN'),
+      amount: inv.totals.grandTotal.toFixed(2), words: numberToWordsINR(inv.totals.grandTotal), paid: Number(inv.paidAmount || 0).toFixed(2),
+      balance: bal.toFixed(2), dueDate: bal > 0 && inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN') : '', upi: bal > 0 ? (store.upiId || '') : '', phone: store.phone || ''
+    });
     const phone = (inv.customerPhone || '').replace(/\D/g, '');
     const url = phone.length >= 10 ? `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank');
@@ -394,6 +439,12 @@ export default function GenerateBillScreen({ store, profile, customers, products
     .sort((a, b) => (a.days ?? 99999) - (b.days ?? 99999));
 
   const showFree = f.batch || f.drugCategory;
+  // The chosen batch holds less than the quantity: the server splits the line over the next batches
+  const batchShort = (p, r) => {
+    if (!p || !r.batchNo || !f.batch) return false;
+    const b = (p.batches || []).find(x => x.batchNo === r.batchNo);
+    return b && Number(r.qty || 0) + Number(r.free || 0) > Number(b.qty || 0);
+  };
 
   // ---------------------------------------------------------------- render
   return (
@@ -480,6 +531,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
                     {f.warranty && <th>{t('Warranty')}</th>}
                     <th>{t('Qty')}</th>
                     {showFree && <th>{t('Free')}</th>}
+                    {f.drugCategory && <th title={t('Scheme discount %')}>{t('Sch %')}</th>}
                     <th>{t('Rate')}</th>
                     <th>{t('Disc %')}</th>
                     <th>{t('GST')}</th>
@@ -533,7 +585,12 @@ export default function GenerateBillScreen({ store, profile, customers, products
                             {p && batches.length > 0 ? (
                               <select className="form-input" style={{ width: 118 }} value={r.batchNo} onChange={e => {
                                 const b = batches.find(x => x.batchNo === e.target.value);
-                                updateRow(r.key, { batchNo: e.target.value, expiryDate: b?.expiryDate || '', ...(b?.mrp ? { mrp: String(b.mrp) } : {}) });
+                                updateRow(r.key, {
+                                  batchNo: e.target.value,
+                                  expiryDate: b?.expiryDate || '',
+                                  ...(b?.mrp ? { mrp: String(b.mrp) } : {}),
+                                  ...(b && Number(b.saleRate) > 0 ? { rate: String(b.saleRate) } : {})
+                                });
                               }}>
                                 <option value="">{t('Auto (FEFO)')}</option>
                                 {batches.map(b => (
@@ -562,6 +619,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
                           />
                         </td>
                         {showFree && <td><input type="number" min="0" step="any" className="form-input" style={{ width: 44 }} value={r.free} onChange={e => updateRow(r.key, { free: e.target.value })} onKeyDown={backToSearch} /></td>}
+                        {f.drugCategory && <td><input type="number" min="0" max="100" step="0.01" className="form-input" style={{ width: 44 }} value={r.schemePercent} onChange={e => updateRow(r.key, { schemePercent: e.target.value })} onKeyDown={backToSearch} /></td>}
                         <td><input type="number" min="0" step="0.01" className="form-input" style={{ width: 66 }} value={r.rate} onChange={e => updateRow(r.key, { rate: e.target.value })} onKeyDown={backToSearch} title={r.taxInclusive ? t('Rate includes GST') : ''} /></td>
                         <td><input type="number" min="0" max="100" step="0.01" className="form-input" style={{ width: 46 }} value={r.discountPercent} onChange={e => updateRow(r.key, { discountPercent: e.target.value })} onKeyDown={backToSearch} /></td>
                         <td>
@@ -572,6 +630,7 @@ export default function GenerateBillScreen({ store, profile, customers, products
                         <td className="right nowrap">
                           <div className="strong">{inr(c.total)}</div>
                           {short && <div className="small text-amber">{t('only {n} in stock', { n: avail })}</div>}
+                          {!short && batchShort(p, r) && <div className="small muted">{t('continues from next batch')}</div>}
                         </td>
                         <td className="center">
                           <button type="button" className="icon-btn" title={t('Remove')} onClick={() => removeRow(r.key)}><Trash2 size={15} color="var(--danger)" /></button>
@@ -622,6 +681,16 @@ export default function GenerateBillScreen({ store, profile, customers, products
                 {buyer.phone && <div>{buyer.phone}</div>}
                 <div className="muted">{buyer.gstin ? `GSTIN ${buyer.gstin}` : t('Unregistered')} · {buyer.state}</div>
                 {f.customerDl && buyer.dlNumber && <div className="muted">DL {buyer.dlNumber}</div>}
+                {custBal && (Math.abs(custBal.balance) > 0.005 || custBal.creditLimit > 0) && (
+                  <div className="small" style={{ marginTop: 4 }}>
+                    {custBal.balance < -0.005
+                      ? <span className="text-green">{t('Advance')} {inr(-custBal.balance)}</span>
+                      : <>{t('Owes')} <strong className={custBal.overdueAmount > 0 ? 'text-red' : ''}>{inr(custBal.balance)}</strong></>}
+                    {custBal.overdueAmount > 0 && <span className="text-red"> · {t('{d}d overdue', { d: custBal.oldestDueDays })}</span>}
+                    {custBal.creditLimit > 0 && <span className="muted"> · {t('limit')} {inr(custBal.creditLimit, 0)}</span>}
+                    {overLimit && <div className="text-red strong">{t('Over limit after this bill: {amt}', { amt: inr(afterBill) })}</div>}
+                  </div>
+                )}
                 {!isEdit && <button type="button" className="link-btn" style={{ marginTop: 4 }} onClick={() => { setCustomerId(''); setTimeout(() => custRef.current?.focus(), 30); }}>{t('Change customer')}</button>}
               </div>
             ) : (

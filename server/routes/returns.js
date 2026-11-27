@@ -5,9 +5,31 @@ const { calculateGstInvoice, getFinancialYear, formatInvoiceNumber, resolveState
 const { StockBatchJob, withStockRetry } = require('../services/stockService');
 const { requireRole, recordAudit } = require('../middleware/rbac');
 const { handle, httpError, documentDate, dateRangeFilter } = require('../utils/http');
+const { docPrefix } = require('../utils/docNumbers');
+const { allocateAmount, undoAllocations, findParty } = require('../services/accountService');
 
 const REASONS = ['Expiry', 'Damaged', 'Unsold Return', 'Wrong Item', 'Rate Difference', 'Other'];
-const keyOf = (productId, variantLabel) => `${productId}|${String(variantLabel || '').toLowerCase()}`;
+const keyOf = (productId, variantLabel, batchNo = '') => `${productId}|${String(variantLabel || '').toLowerCase()}|${String(batchNo || '').toUpperCase()}`;
+const EXPIRY_REASONS = ['Expiry', 'Damaged'];
+const BASIS_LABEL = { bill_rate: 'bill rate', purchase_rate: 'purchase rate', mrp: 'MRP' };
+
+/**
+ * Rate credited for goods a buyer returns EXPIRED / BROKEN (they go to expiry stock).
+ * Store setting: basis (bill rate / purchase rate / MRP) x percent. MRP includes GST, so it is taken out.
+ */
+function expiryCreditRate(store, { billRate, product, batchNo, gstRate }) {
+  const cfg = store.expiryReturnCredit || {};
+  const basis = BASIS_LABEL[cfg.basis] ? cfg.basis : 'bill_rate';
+  const pct = Math.min(100, Math.max(0, Number(cfg.percent ?? 100)));
+  if (basis === 'bill_rate' && pct === 100) return { rate: billRate, rateBasis: '' };
+  const b = product && (product.batches || []).find(x => String(x.batchNo).toUpperCase() === String(batchNo || '').toUpperCase());
+  let base = billRate;
+  if (basis === 'purchase_rate') base = Number(b?.purchaseRate || product?.purchaseRate || 0);
+  if (basis === 'mrp') base = Number(b?.mrp || product?.mrp || 0) / (1 + Number(gstRate || 0) / 100);
+  return { rate: round2(base * pct / 100), rateBasis: `${pct}% of ${BASIS_LABEL[basis]}` };
+}
+
+const lineBatch = (l) => (l.batchAllocations?.length === 1 ? l.batchAllocations[0].batchNo : (String(l.batchNo || '').includes(',') ? '' : l.batchNo)) || '';
 
 // GET all returns / credit & debit notes
 router.get('/', handle(async (req, res) => {
@@ -23,12 +45,12 @@ router.get('/', handle(async (req, res) => {
 
 /** Quantity of each item already returned against an invoice / purchase bill. */
 async function alreadyReturned(filter) {
-  const notes = await ReturnNote.find(filter);
+  const notes = await ReturnNote.find({ ...filter, isCancelled: { $ne: true } });
   const map = new Map();
   for (const n of notes) {
     for (const l of n.lines) {
       if (!l.productId) continue;
-      const k = keyOf(l.productId, l.variantLabel);
+      const k = keyOf(l.productId, l.variantLabel, l.batchNo);
       map.set(k, (map.get(k) || 0) + Number(l.qty || 0));
     }
   }
@@ -70,6 +92,8 @@ async function createReturn(body, actor) {
   let invoice = null;
   let purchase = null;
   let supplyType = 'auto';
+  let partyType = '';
+  let partyDoc = null;
   let sourceLines = [];
   let returnedSoFar = new Map();
 
@@ -78,6 +102,7 @@ async function createReturn(body, actor) {
     if (!invoice) throw httpError(404, 'Original invoice not found');
     if (invoice.isCancelled) throw httpError(400, `Invoice ${invoice.invoiceNo} is cancelled`);
     party = { name: invoice.customerName, gstin: invoice.customerGstin || '', state: invoice.customerState, walkIn: invoice.walkIn };
+    if (invoice.customerId) partyDoc = await findParty(storeId, 'customer', invoice.customerId).catch(() => null);
     supplyType = invoice.isInterState ? 'inter' : 'intra';
     sourceLines = invoice.lines;
     returnedSoFar = await alreadyReturned({ linkedInvoiceId: invoice._id, noteType: 'credit_note' });
@@ -85,11 +110,19 @@ async function createReturn(body, actor) {
   if (isDebit && body.linkedPurchaseId) {
     purchase = await PurchaseBill.findOne({ _id: body.linkedPurchaseId, storeId });
     if (!purchase) throw httpError(404, 'Original purchase bill not found');
+    if (purchase.isCancelled) throw httpError(400, `Purchase ${purchase.billNo} is cancelled`);
     party = { name: purchase.supplierName, gstin: purchase.supplierGstin || '', state: purchase.supplierState, walkIn: false };
+    if (purchase.supplierId) partyDoc = await findParty(storeId, 'supplier', purchase.supplierId).catch(() => null);
     supplyType = purchase.isInterState ? 'inter' : 'intra';
     sourceLines = purchase.lines;
     returnedSoFar = await alreadyReturned({ linkedPurchaseId: purchase._id, noteType: 'debit_note' });
   }
+  // Without a bill: a buyer / supplier picked from the list (their balance gets adjusted)
+  if (!invoice && !purchase && body.partyId && noteType !== 'expiry_writeoff') {
+    partyDoc = await findParty(storeId, isCredit ? 'customer' : 'supplier', body.partyId);
+    party = { name: partyDoc.name, gstin: partyDoc.gstin || '', state: partyDoc.state || store.state, walkIn: false };
+  }
+  if (partyDoc) partyType = isCredit ? 'customer' : 'supplier';
   if (noteType === 'expiry_writeoff') {
     party = { name: party.name || 'Internal Expiry / Breakage Write-Off', gstin: '', state: store.state, walkIn: true };
   }
@@ -121,15 +154,27 @@ async function createReturn(body, actor) {
     let batchAllocations;
     let product = null;
     if (raw.productId) product = await job.load(raw.productId);
+    const userRate = rate;
+    // saleable = normal stock; damaged = the separate expiry / breakage stock
+    const bucket = raw.bucket === 'damaged' || raw.bucket === 'saleable'
+      ? raw.bucket
+      : (isCredit && EXPIRY_REASONS.includes(reason) ? 'damaged' : 'saleable');
+    let rateBasis = '';
 
     // Linked to an invoice / bill: qty limits, rate and tax come from the original document
     if ((invoice || purchase) && product) {
-      const src = sourceLines.find(l => l.productId && String(l.productId) === String(product._id)
-        && String(l.variantLabel || '').toLowerCase() === String(raw.variantLabel || '').toLowerCase());
-      if (!src) throw httpError(400, `Line ${n}: "${product.name}" is not on ${invoice ? invoice.invoiceNo : purchase.billNo}`);
-      const k = keyOf(product._id, raw.variantLabel);
-      const sold = Number(src.qty || 0) + Number(src.free || 0);
-      const before = returnedSoFar.get(k) || 0;
+      // The bill may have one line per batch: match the batch when one is given
+      const wantBatch = String(raw.batchNo || '').trim().toUpperCase();
+      const candidates = sourceLines.filter(l => l.productId && String(l.productId) === String(product._id)
+        && String(l.variantLabel || '').toLowerCase() === String(raw.variantLabel || '').toLowerCase()
+        && (!wantBatch || String(lineBatch(l)).toUpperCase() === wantBatch));
+      if (!candidates.length) throw httpError(400, `Line ${n}: "${product.name}"${wantBatch ? ` batch ${wantBatch}` : ''} is not on ${invoice ? invoice.invoiceNo : purchase.billNo}`);
+      const src = candidates[0];
+      const srcBatch = wantBatch || (candidates.length === 1 ? String(lineBatch(src)).toUpperCase() : '');
+      const k = keyOf(product._id, raw.variantLabel, srcBatch);
+      const sold = candidates.reduce((s, l) => s + Number(l.qty || 0) + Number(l.free || 0), 0);
+      const before = srcBatch ? (returnedSoFar.get(k) || 0)
+        : [...returnedSoFar.entries()].filter(([key]) => key.startsWith(keyOf(product._id, raw.variantLabel, ''))).reduce((s, [, v]) => s + v, 0);
       const now = (requestedPerItem.get(k) || 0) + qty;
       if (before + now > sold + 0.0001) {
         throw httpError(400, `Line ${n}: only ${round2(sold - before)} of "${product.name}" can still be returned against this document`);
@@ -137,26 +182,43 @@ async function createReturn(body, actor) {
       requestedPerItem.set(k, now);
       if (rate === undefined) rate = round2(Number(src.taxable || 0) / Number(src.qty || 1)); // net of discount
       if (gstRate === undefined) gstRate = Number(src.gstRate || 0);
-      if (!batchNo && src.batchAllocations?.length) {
-        batchNo = src.batchAllocations[0].batchNo;
-        expiryDate = src.batchAllocations[0].expiryDate || expiryDate;
-        if (isCredit) batchAllocations = [{ batchNo, expiryDate, qty }];
-      } else if (!batchNo && src.batchNo && !String(src.batchNo).includes(',')) {
-        batchNo = src.batchNo;
-        expiryDate = src.expiryDate || expiryDate;
+      if (!batchNo && lineBatch(src)) {
+        batchNo = String(lineBatch(src)).toUpperCase();
+        expiryDate = src.expiryDate || src.batchAllocations?.[0]?.expiryDate || expiryDate;
       }
+      if (isCredit && batchNo && bucket === 'saleable') batchAllocations = [{ batchNo, expiryDate, qty }];
+      if (!isCredit && batchNo) raw.exactBatch = true;
     }
 
     if (product) {
-      if (rate === undefined) rate = isCredit ? Number(product.price || 0) : Number(product.purchaseRate || product.price || 0);
+      // where the goods come from: outward from expiry stock reads that batch; everything else the saleable batch
+      const srcBatch = ((!isCredit && bucket === 'damaged' ? product.damagedBatches : product.batches) || [])
+        .find(b => batchNo && String(b.batchNo).toUpperCase() === batchNo);
+      if (!expiryDate && srcBatch?.expiryDate) expiryDate = srcBatch.expiryDate;
+      if (rate === undefined) {
+        if (isCredit) rate = Number((product.batches || []).find(b => batchNo && String(b.batchNo).toUpperCase() === batchNo)?.saleRate || product.price || 0);
+        else rate = Number(srcBatch?.purchaseRate || product.purchaseRate || product.price || 0);
+      }
       if (gstRate === undefined) gstRate = Number(product.gstRate || 0);
+      if (isCredit && bucket === 'damaged' && userRate === undefined) {
+        ({ rate, rateBasis } = expiryCreditRate(store, { billRate: rate, product, batchNo, gstRate }));
+      }
+      const saleBatch = (product.batches || []).find(b => batchNo && String(b.batchNo).toUpperCase() === batchNo);
       job.move(product, isCredit ? qty : -qty, {
         type: isCredit ? 'Sales Return' : (isDebit ? 'Purchase/Expiry Return' : 'Expiry Write-Off'),
+        bucket,
         batchNo,
         expiryDate,
         variantLabel: raw.variantLabel,
         batchAllocations,
-        note: `${reason} — ${party.name}`
+        exactBatch: Boolean(raw.exactBatch),
+        // goods coming into expiry stock keep their purchase rate / MRP for the claim to the company
+        ...(isCredit && bucket === 'damaged' ? {
+          mrp: saleBatch?.mrp || product.mrp,
+          purchaseRate: saleBatch?.purchaseRate || product.purchaseRate,
+          saleRate: saleBatch?.saleRate || product.price
+        } : {}),
+        note: `${reason} — ${party.name}${bucket === 'damaged' ? ' (expiry / breakage stock)' : ''}`
       });
     }
     if (rate === undefined || rate < 0) throw httpError(400, `Line ${n}: rate is required`);
@@ -168,6 +230,8 @@ async function createReturn(body, actor) {
       variantLabel: raw.variantLabel || '',
       batchNo,
       expiryDate,
+      bucket,
+      rateBasis,
       qty,
       rate,
       discount: 0,
@@ -191,10 +255,11 @@ async function createReturn(body, actor) {
     { $inc: { seq: 1 } },
     { new: true, upsert: true }
   );
-  const noteNo = formatInvoiceNumber(prefix, financialYear, counter.seq);
+  const noteNo = formatInvoiceNumber(docPrefix(store, noteType), financialYear, counter.seq);
   job.setReference(noteNo);
 
   let note;
+  let settled = null;
   try {
     await job.commit();
     note = new ReturnNote({
@@ -209,6 +274,9 @@ async function createReturn(body, actor) {
       originalInvoiceNo: invoice?.invoiceNo || purchase?.supplierBillNo || body.originalInvoiceNo || '',
       linkedInvoiceId: invoice?._id,
       linkedPurchaseId: purchase?._id,
+      partyType,
+      partyId: partyDoc?._id,
+      onAccount: 0,
       reason,
       isInterState: gstResult.isInterState,
       lines: gstResult.lines,
@@ -222,20 +290,26 @@ async function createReturn(body, actor) {
     note.tally.remoteId = `crm-ret-${note._id.toString()}`;
     await note.save();
 
-    // Reduce what the customer owes / what we owe the supplier
-    if (invoice) {
-      invoice.creditedAmount = round2(Number(invoice.creditedAmount || 0) + note.totals.grandTotal);
-      const settled = Number(invoice.paidAmount || 0) + invoice.creditedAmount;
-      invoice.paymentStatus = settled >= invoice.totals.grandTotal - 0.5 ? 'paid' : (settled > 0 ? 'partial' : 'unpaid');
-      await invoice.save();
-    }
-    if (purchase) {
-      purchase.debitedAmount = round2(Number(purchase.debitedAmount || 0) + note.totals.grandTotal);
-      const settled = Number(purchase.paidAmount || 0) + purchase.debitedAmount;
-      purchase.paymentStatus = settled >= purchase.totals.grandTotal - 0.5 ? 'paid' : (settled > 0 ? 'partial' : 'unpaid');
-      await purchase.save();
+    // Reduce what the customer owes / what we owe the supplier: the linked bill first,
+    // then the party's oldest dues; anything left stays as an advance for later bills
+    if (noteType !== 'expiry_writeoff' && (invoice || purchase || partyDoc)) {
+      settled = await allocateAmount({
+        storeId,
+        partyType: invoice ? 'customer' : purchase ? 'supplier' : partyType,
+        party: partyDoc,
+        amount: note.totals.grandTotal,
+        kind: 'note',
+        firstDoc: invoice || purchase
+      });
+      note.allocations = settled.allocations;
+      note.onAccount = settled.onAccount;
+      await note.save();
+    } else if (noteType !== 'expiry_writeoff') {
+      note.onAccount = note.totals.grandTotal; // typed-in party: nothing to adjust against
+      await note.save();
     }
   } catch (err) {
+    if (settled) await undoAllocations({ partyType: invoice ? 'customer' : purchase ? 'supplier' : partyType, partyId: partyDoc?._id, allocations: settled.allocations, kind: 'note' }).catch(() => {});
     if (note && !note.isNew) await ReturnNote.deleteOne({ _id: note._id }).catch(() => {});
     await job.rollback();
     await Counter.updateOne({ storeId, financialYear: `${prefix}-${financialYear}`, seq: counter.seq }, { $inc: { seq: -1 } }).catch(() => {});
@@ -250,6 +324,81 @@ async function createReturn(body, actor) {
     entityId: note._id,
     summary: `${noteNo} ${party.name} (₹${note.totals.grandTotal})`
   });
+  return note;
+}
+
+// POST cancel a note: stock and the linked bill's balance are put back
+router.post('/:id/cancel', requireRole('owner'), handle(async (req, res) => {
+  const note = await withStockRetry(() => cancelReturn(req.params.id, req.body?.reason, req.actor));
+  res.json(note);
+}));
+
+async function cancelReturn(id, reason, actor) {
+  const note = await ReturnNote.findById(id);
+  if (!note) throw httpError(404, 'Note not found');
+  if (note.isCancelled) throw httpError(400, 'This note is already cancelled');
+  if (!String(reason || '').trim()) throw httpError(400, 'Please enter a reason for cancelling');
+  const store = await Store.findById(note.storeId);
+  const isCredit = note.noteType === 'credit_note';
+  const job = new StockBatchJob({ storeId: note.storeId, actor, date: new Date(), reference: note.noteNo, allowNegative: Boolean(store?.allowNegativeStock) });
+  for (const l of note.lines || []) {
+    if (!l.productId) continue;
+    const product = await job.load(l.productId).catch(() => null);
+    if (!product) continue;
+    // A credit note had put stock in -> take it out of the same batch; debit note / write-off had taken it out -> put it back
+    job.move(product, isCredit ? -Number(l.qty) : Number(l.qty), {
+      type: 'Return Cancelled',
+      bucket: l.bucket === 'damaged' ? 'damaged' : 'saleable',
+      batchNo: l.batchNo,
+      exactBatch: isCredit && Boolean(l.batchNo),
+      expiryDate: l.expiryDate,
+      variantLabel: l.variantLabel,
+      note: `Cancelled ${note.noteNo}: ${reason}`
+    });
+  }
+
+  note.isCancelled = true;
+  note.cancelledAt = new Date();
+  note.cancelReason = String(reason).trim();
+  const wasSynced = Boolean(note.tally?.syncedAt) || note.tally?.status === 'synced';
+  if (note.noteType === 'expiry_writeoff') note.tally.status = 'skipped';
+  else {
+    note.tally.status = wasSynced ? 'pending' : 'skipped';
+    note.tally.action = wasSynced ? 'Cancel' : note.tally.action;
+  }
+  note.tally.error = '';
+
+  await job.commit();
+  try {
+    await note.save();
+    if (note.onAccount !== undefined && note.onAccount !== null) {
+      await undoAllocations({ partyType: isCredit ? 'customer' : 'supplier', partyId: note.partyId, allocations: note.allocations, kind: 'note' });
+      note.onAccount = 0;
+      await note.save();
+    } else if (note.linkedInvoiceId) {
+      // notes made before bill-wise allocation was recorded
+      const inv = await Invoice.findById(note.linkedInvoiceId);
+      if (inv) {
+        inv.creditedAmount = round2(Math.max(0, Number(inv.creditedAmount || 0) - note.totals.grandTotal));
+        const settled = Number(inv.paidAmount || 0) + inv.creditedAmount;
+        inv.paymentStatus = settled >= inv.totals.grandTotal - 0.5 ? 'paid' : (settled > 0 ? 'partial' : 'unpaid');
+        await inv.save();
+      }
+    }
+    if ((note.onAccount === undefined || note.onAccount === null) && note.linkedPurchaseId) {
+      const pur = await PurchaseBill.findById(note.linkedPurchaseId);
+      if (pur) {
+        pur.debitedAmount = round2(Math.max(0, Number(pur.debitedAmount || 0) - note.totals.grandTotal));
+        const settled = Number(pur.paidAmount || 0) + pur.debitedAmount;
+        pur.paymentStatus = settled >= pur.totals.grandTotal - 0.5 ? 'paid' : (settled > 0 ? 'partial' : 'unpaid');
+        await pur.save();
+      }
+    }
+  } catch (err) {
+    await job.rollback();
+    throw err;
+  }
+  await recordAudit({ storeId: note.storeId, actor, action: 'return.cancel', entityType: 'ReturnNote', entityId: note._id, summary: `Cancelled ${note.noteNo}: ${note.cancelReason}` });
   return note;
 }
 

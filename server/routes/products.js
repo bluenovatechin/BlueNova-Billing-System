@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Product, Store, StockTransaction, Invoice } = require('../models');
 const { getProfile, GST_RATES } = require('../../shared/industry');
-const { StockBatchJob, withStockRetry, variantLabelOf } = require('../services/stockService');
+const { StockBatchJob, withStockRetry, variantLabelOf, isExpired } = require('../services/stockService');
 const { requireRole, sanitizeProductForRole, recordAudit } = require('../middleware/rbac');
 const { handle, escapeRegex, httpError, pick, documentDate } = require('../utils/http');
 
@@ -12,7 +12,20 @@ const DETAIL_FIELDS = [
   'rackLocation', 'storageCondition', 'warrantyMonths'
 ];
 
-function cleanDetails(body, profile) {
+/** Keeps the store's own extra field values: short strings under known keys. */
+function cleanCustomValues(input, defs) {
+  if (input === undefined) return undefined;
+  const keys = new Set((defs || []).map(f => f.key));
+  const out = {};
+  for (const [k, v] of Object.entries(input || {})) {
+    if (!keys.has(k)) continue;
+    const s = String(v ?? '').trim().slice(0, 100);
+    if (s) out[k] = s;
+  }
+  return out;
+}
+
+function cleanDetails(body, profile, store) {
   const d = pick(body, DETAIL_FIELDS);
   if (body.mfg !== undefined && d.manufacturer === undefined) d.manufacturer = body.mfg;
   if (body.pack !== undefined && d.packSize === undefined) d.packSize = body.pack;
@@ -31,6 +44,7 @@ function cleanDetails(body, profile) {
   }
   if (d.taxInclusive !== undefined) d.taxInclusive = Boolean(d.taxInclusive);
   if (profile && !profile.features.drugCategory) delete d.drugCategory;
+  if (body.customFields !== undefined) d.customFields = cleanCustomValues(body.customFields, store?.customFields?.items);
   return d;
 }
 
@@ -86,7 +100,7 @@ router.post('/', requireRole('owner', 'salesperson'), handle(async (req, res) =>
   const store = await Store.findById(storeId);
   if (!store) throw httpError(404, 'Store not found');
   const profile = getProfile(store.businessType);
-  const details = cleanDetails(req.body, profile);
+  const details = cleanDetails(req.body, profile, store);
   if (!details.name) throw httpError(400, 'Item name is required');
   await assertUniqueName(storeId, details.name);
 
@@ -94,8 +108,8 @@ router.post('/', requireRole('owner', 'salesperson'), handle(async (req, res) =>
   const product = new Product({
     storeId,
     hsn: profile.defaults.hsn,
-    gstRate: profile.defaults.gstRate,
-    unit: profile.defaults.unit,
+    gstRate: store.billDefaults?.gstRate ?? profile.defaults.gstRate,
+    unit: store.billDefaults?.unit || profile.defaults.unit,
     minStock: profile.defaults.minStock,
     price: 0,
     ...details,
@@ -151,7 +165,7 @@ router.put('/:id', requireRole('owner'), handle(async (req, res) => {
     if (!product) throw httpError(404, 'Item not found');
     const store = await Store.findById(product.storeId);
     const profile = getProfile(store?.businessType);
-    const details = cleanDetails(req.body, profile);
+    const details = cleanDetails(req.body, profile, store);
     if (details.name !== undefined && !details.name) throw httpError(400, 'Item name is required');
     if (details.name && details.name.toLowerCase() !== product.name.toLowerCase()) {
       await assertUniqueName(product.storeId, details.name, product._id);
@@ -234,6 +248,66 @@ router.post('/:id/adjust-stock', requireRole('owner'), handle(async (req, res) =
   });
   await recordAudit({ storeId: product.storeId, actor: req.actor, action: 'stock.adjust', entityType: 'Product', entityId: product._id, summary: `Adjusted ${product.name} by ${delta > 0 ? '+' : ''}${delta}: ${reason}` });
   res.json({ message: 'Stock updated successfully', product });
+}));
+
+// MOVE between saleable stock and the expiry / breakage stock (owner).
+// e.g. broken strips found in the godown, or putting a batch back that was moved by mistake.
+router.post('/:id/transfer', requireRole('owner'), handle(async (req, res) => {
+  const qty = Number(req.body.qty || 0);
+  if (!(qty > 0)) throw httpError(400, 'Enter the quantity to move');
+  const to = req.body.to === 'saleable' ? 'saleable' : 'damaged';
+  const batchNo = String(req.body.batchNo || '').trim().toUpperCase();
+  const reason = String(req.body.reason || '').trim() || (to === 'damaged' ? 'Breakage / expiry' : 'Moved back to saleable');
+  const product = await withStockRetry(async () => {
+    const existing = await Product.findById(req.params.id);
+    if (!existing) throw httpError(404, 'Item not found');
+    const job = new StockBatchJob({ storeId: existing.storeId, actor: req.actor, reference: 'TRANSFER' });
+    const doc = await job.load(existing._id);
+    const type = to === 'damaged' ? 'Moved to Expiry Stock' : 'Moved to Saleable Stock';
+    const from = to === 'damaged' ? 'saleable' : 'damaged';
+    const src = (from === 'damaged' ? doc.damagedBatches : doc.batches || []).find(b => batchNo && String(b.batchNo).toUpperCase() === batchNo);
+    const allocs = job.move(doc, -qty, { type, bucket: from, batchNo, exactBatch: Boolean(batchNo), variantLabel: req.body.variantLabel, note: reason });
+    for (const a of allocs.length ? allocs : [{ batchNo, expiryDate: src?.expiryDate || '', qty }]) {
+      const b = (from === 'damaged' ? [src].filter(Boolean) : (doc.batches || [])).find(x => String(x.batchNo).toUpperCase() === String(a.batchNo || '').toUpperCase()) || src || {};
+      job.move(doc, Number(a.qty), {
+        type, bucket: to, batchNo: a.batchNo || batchNo, expiryDate: a.expiryDate || b.expiryDate || '',
+        mrp: a.mrp || b.mrp, purchaseRate: a.purchaseRate || b.purchaseRate, saleRate: a.saleRate || b.saleRate,
+        variantLabel: req.body.variantLabel, note: reason
+      });
+    }
+    await job.commit();
+    return doc;
+  });
+  await recordAudit({ storeId: product.storeId, actor: req.actor, action: 'stock.transfer', entityType: 'Product', entityId: product._id, summary: `${product.name}${batchNo ? ` ${batchNo}` : ''}: ${qty} moved to ${to === 'damaged' ? 'expiry / breakage' : 'saleable'} stock` });
+  res.json(product);
+}));
+
+// MOVE every expired batch of the store into expiry / breakage stock (owner)
+router.post('/move-expired', requireRole('owner'), handle(async (req, res) => {
+  const { storeId } = req.body;
+  if (!storeId) throw httpError(400, 'storeId is required');
+  const candidates = await Product.find({ storeId, 'batches.qty': { $gt: 0 } });
+  let items = 0;
+  let units = 0;
+  for (const c of candidates) {
+    const expired = (c.batches || []).filter(b => Number(b.qty) > 0 && isExpired(b.expiryDate));
+    if (!expired.length) continue;
+    await withStockRetry(async () => {
+      const job = new StockBatchJob({ storeId, actor: req.actor, reference: 'EXPIRED' });
+      const doc = await job.load(c._id);
+      let moved = 0;
+      for (const b of (doc.batches || []).filter(x => Number(x.qty) > 0 && isExpired(x.expiryDate)).map(x => ({ ...(x.toObject ? x.toObject() : x) }))) {
+        job.move(doc, -Number(b.qty), { type: 'Moved to Expiry Stock', batchNo: b.batchNo, exactBatch: true, note: `Expired ${b.expiryDate}` });
+        job.move(doc, Number(b.qty), { type: 'Moved to Expiry Stock', bucket: 'damaged', batchNo: b.batchNo, expiryDate: b.expiryDate, mrp: b.mrp, purchaseRate: b.purchaseRate || doc.purchaseRate, saleRate: b.saleRate, note: `Expired ${b.expiryDate}` });
+        moved += Number(b.qty);
+      }
+      await job.commit();
+      items += 1;
+      units += moved;
+    });
+  }
+  if (items) await recordAudit({ storeId, actor: req.actor, action: 'stock.move_expired', entityType: 'Product', summary: `Moved ${units} expired units of ${items} items to expiry stock` });
+  res.json({ items, units });
 }));
 
 // DELETE product (Owner only). Items with history are deactivated instead, so old bills & registers stay intact.

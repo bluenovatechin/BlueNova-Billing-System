@@ -12,6 +12,8 @@ const VoucherEntry = require('./VoucherEntry');
 const StaffUser = require('./StaffUser');
 const AuditLog = require('./AuditLog');
 const AppSetting = require('./AppSetting');
+const Supplier = require('./Supplier');
+const StoreAsset = require('./StoreAsset');
 
 module.exports = {
   Store,
@@ -27,5 +29,7 @@ module.exports = {
   VoucherEntry,
   StaffUser,
   AuditLog,
-  AppSetting
+  AppSetting,
+  Supplier,
+  StoreAsset
 };

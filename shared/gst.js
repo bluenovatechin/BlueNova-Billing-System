@@ -100,6 +100,27 @@ function formatInvoiceNumber(prefix, fy, seq) {
 }
 
 /**
+ * Invoice number in the store's chosen style:
+ *   'prefix' (default): TP/2026-27/0001
+ *   'seq_fy':           0001/2026-27   (no prefix, as used by many pharma distributors)
+ */
+function formatStoreInvoiceNumber(store, fy, seq) {
+  if (store && store.invoiceNumberFormat === 'seq_fy') {
+    return `${String(seq).padStart(4, '0')}/${fy}`;
+  }
+  return formatInvoiceNumber(store && store.invoicePrefix, fy, seq);
+}
+
+/** Running number inside an invoice / voucher number ("TP/2026-27/0044" or "0044/2026-27" -> 44). */
+function parseDocumentSeq(no) {
+  const parts = String(no || '').split('/');
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (/^\d+$/.test(parts[i])) return Number(parts[i]);
+  }
+  return 0;
+}
+
+/**
  * Rounds a number to specified decimal places (default: 2).
  * @param {number} val 
  * @param {number} decimals 
@@ -365,6 +386,8 @@ module.exports = {
   resolveStateCode,
   getFinancialYear,
   formatInvoiceNumber,
+  formatStoreInvoiceNumber,
+  parseDocumentSeq,
   round2,
   calculateGstInvoice,
   numberToWordsINR

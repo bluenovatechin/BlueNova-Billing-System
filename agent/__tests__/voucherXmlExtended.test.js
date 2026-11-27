@@ -113,4 +113,18 @@ describe('Extended Tally XML Builders (Purchase, Returns, Receipts, Payments, Ex
     expect(expXml).toContain('<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>');
     expect(sumXmlAmounts(expXml)).toBe(0);
   });
+
+  test('cancelled purchase, credit note and receipt are sent as Cancel vouchers by REMOTEID', () => {
+    const store = { tallyCompanyName: 'Test Co', state: 'Gujarat' };
+    const tally = (id) => ({ remoteId: id, status: 'pending', action: 'Cancel' });
+    const pur = buildPurchaseVoucherXml({ store, bill: { _id: 'p1', billNo: 'PUR/2026-27/0001', date: '2026-06-01', tally: tally('crm-pur-p1'), cancelReason: 'Duplicate' }, action: 'Cancel' });
+    expect(pur).toContain('ACTION="Cancel"');
+    expect(pur).toContain('REMOTEID="crm-pur-p1"');
+    expect(pur).toContain('<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>');
+    const cn = buildReturnVoucherXml({ store, note: { _id: 'n1', noteNo: 'CN/2026-27/0001', noteType: 'credit_note', date: '2026-06-01', tally: tally('crm-ret-n1') }, action: 'Cancel' });
+    expect(cn).toContain('<VOUCHERTYPENAME>Credit Note</VOUCHERTYPENAME>');
+    const rec = buildPaymentReceiptXml({ store, entry: { _id: 'v1', voucherNo: 'REC/2026-27/0001', voucherType: 'Receipt', date: '2026-06-01', tally: tally('crm-vch-v1') }, action: 'Cancel' });
+    expect(rec).toContain('<VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>');
+    expect(rec).not.toContain('<AMOUNT>');
+  });
 });

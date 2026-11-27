@@ -25,6 +25,8 @@ const storeSchema = new mongoose.Schema({
   tallyCompanyName: { type: String, required: true, trim: true },
   caId: { type: mongoose.Schema.Types.ObjectId, ref: 'CA' },
   invoicePrefix: { type: String, default: 'INV', uppercase: true, trim: true },
+  // 'prefix' -> TP/2026-27/0001   |   'seq_fy' -> 0001/2026-27
+  invoiceNumberFormat: { type: String, enum: ['prefix', 'seq_fy'], default: 'prefix' },
   tallyMode: { 
     type: String, 
     enum: ['item', 'accounting'], 
@@ -36,12 +38,51 @@ const storeSchema = new mongoose.Schema({
     default: 'pharma'
   },
   allowNegativeStock: { type: Boolean, default: false },
+  // Credit given when a buyer returns EXPIRED / BROKEN goods (goes to expiry stock, not saleable)
+  expiryReturnCredit: {
+    basis: { type: String, enum: ['bill_rate', 'purchase_rate', 'mrp'], default: 'bill_rate' },
+    percent: { type: Number, default: 100, min: 0, max: 100 }
+  },
+  // What happens when a credit bill takes a buyer over their credit limit
+  creditLimitAction: { type: String, enum: ['warn', 'block'], default: 'warn' },
   printFormat: {
     type: String,
-    enum: ['pharma_a4', 'standard_a4', 'thermal_80mm'],
+    enum: ['pharma_a4', 'standard_a4', 'a5', 'thermal_80mm'],
     default: 'pharma_a4'
   },
-  logoUrl: { type: String, default: '' }, // Base64 Data URL for offline logo
+  logoUrl: { type: String, default: '' }, // /api/assets/<store>/logo?v=… (image kept in StoreAsset)
+  appName: { type: String, default: '', trim: true }, // shown instead of "BlueNova" in the menu and browser tab
+  // Prefix printed on each kind of document (the counters never depend on it)
+  docPrefixes: {
+    credit_note: { type: String, default: 'CN' },
+    debit_note: { type: String, default: 'DN' },
+    expiry_writeoff: { type: String, default: 'WO' },
+    receipt: { type: String, default: 'REC' },
+    payment: { type: String, default: 'PAY' },
+    expense: { type: String, default: 'EXP' },
+    purchase: { type: String, default: 'PUR' }
+  },
+  // Defaults for new bills and items (empty = the industry's own default)
+  billDefaults: {
+    gstRate: { type: Number, default: null },
+    unit: { type: String, default: '' },
+    dueDays: { type: Number, default: 21, min: 0, max: 365 },
+    billMode: { type: String, enum: ['Cash', 'Credit'], default: 'Cash' },
+    printCopies: { type: Number, default: 1, min: 1, max: 3 }
+  },
+  // WhatsApp messages; {placeholders} are filled in when sending
+  messageTemplates: {
+    invoice: { type: String, default: '' },
+    statement: { type: String, default: '' },
+    reminder: { type: String, default: '' }
+  },
+  // Extra fields the store adds to items / customers: [{ key, label, showOnBill }]
+  customFields: {
+    items: [{ key: String, label: String, showOnBill: { type: Boolean, default: false }, _id: false }],
+    customers: [{ key: String, label: String, showOnBill: { type: Boolean, default: false }, _id: false }]
+  },
+  // Rename or hide screens: { "<menu id>": { label, hidden } }
+  menuConfig: { type: mongoose.Schema.Types.Mixed, default: {} },
   themeColor: { type: String, default: '#2563eb' },
   themeMode: { type: String, enum: ['light', 'dark'], default: 'light' },
   invoiceConfig: {
@@ -54,7 +95,39 @@ const storeSchema = new mongoose.Schema({
     showGstTable: { type: Boolean, default: true },
     showAmountInWords: { type: Boolean, default: true },
     showSignature: { type: Boolean, default: true },
-    showLicenseNumbers: { type: Boolean, default: true }
+    showLicenseNumbers: { type: Boolean, default: true },
+    showBank: { type: Boolean, default: true },
+    showTerms: { type: Boolean, default: true },
+    showFooterNote: { type: Boolean, default: true },
+    showPharmacist: { type: Boolean, default: true },
+    showTime: { type: Boolean, default: true },
+    showCustomerSignature: { type: Boolean, default: true },
+    titleText: { type: String, default: '' }, // empty = "Tax Invoice" / "Bill of Supply"
+    extraFooter: { type: String, default: '' },
+    marginMm: { type: Number, default: 8, min: 3, max: 20 },
+    copyLabels: {
+      original: { type: String, default: 'Original Copy' },
+      duplicate: { type: String, default: 'Duplicate Copy' },
+      triplicate: { type: String, default: 'Triplicate Copy' }
+    },
+    printLanguage: { type: String, enum: ['en', 'gu'], default: 'en' },
+    dateFormat: { type: String, enum: ['dd/mm/yyyy', 'dd-mm-yyyy', 'dd-mmm-yyyy', 'yyyy-mm-dd'], default: 'dd/mm/yyyy' },
+    numberFormat: { type: String, enum: ['indian', 'plain'], default: 'indian' },
+    fontFamily: { type: String, default: 'Arial' },
+    showUpiQr: { type: Boolean, default: true },
+    // Title printed on each kind of document (empty = the standard title)
+    docTitles: {
+      credit_note: { type: String, default: '' },
+      debit_note: { type: String, default: '' },
+      receipt: { type: String, default: '' },
+      payment: { type: String, default: '' },
+      purchase: { type: String, default: '' },
+      statement: { type: String, default: '' }
+    },
+    signatureUrl: { type: String, default: '' },
+    stampUrl: { type: String, default: '' },
+    // Per print layout, per column: { show: 'auto' | 'always' | 'never', label }
+    columns: { type: mongoose.Schema.Types.Mixed, default: {} }
   },
   rolePins: {
     owner: { type: String, default: '' },

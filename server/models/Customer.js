@@ -10,7 +10,13 @@ const customerSchema = new mongoose.Schema({
   state: { type: String, required: true, trim: true, default: 'GUJARAT' },
   stateCode: { type: String, trim: true, default: '24' },
   gstin: { type: String, trim: true, uppercase: true, default: '' }, // e.g. "24EEHPP3990F1Z8"
-  dlNumber: { type: String, default: '', trim: true } // e.g. "20 198026, 21 198027"
+  dlNumber: { type: String, default: '', trim: true }, // e.g. "20 198026, 21 198027"
+  creditLimit: { type: Number, default: 0, min: 0 }, // 0 = no limit
+  creditDays: { type: Number, default: 0, min: 0 }, // default due days for this buyer's credit bills
+  // Balance brought over from the old software (what the buyer owed on the day we started)
+  openingBalance: { type: Number, default: 0, min: 0 },
+  openingPaid: { type: Number, default: 0, min: 0 },
+  customFields: { type: mongoose.Schema.Types.Mixed, default: {} } // the store's own extra fields
 }, { timestamps: true });
 
 customerSchema.index({ storeId: 1, name: 1 });

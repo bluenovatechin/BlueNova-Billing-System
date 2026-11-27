@@ -25,6 +25,7 @@ const invoiceSchema = new mongoose.Schema({
   customerStateCode: { type: String, default: '24', trim: true },
   customerGstin: { type: String, default: '', uppercase: true, trim: true },
   customerDlNumber: { type: String, default: '', trim: true },
+  customerCustomFields: { type: mongoose.Schema.Types.Mixed, default: {} },
 
   lines: [{
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
@@ -34,6 +35,7 @@ const invoiceSchema = new mongoose.Schema({
     mfg: { type: String, default: '' },
     pack: { type: String, default: '' },
     composition: { type: String, default: '' },
+    customFields: { type: mongoose.Schema.Types.Mixed, default: {} },
     drugCategory: { type: String, default: '' },
     batchNo: { type: String, default: '' },
     expiryDate: { type: String, default: '' },
@@ -46,6 +48,7 @@ const invoiceSchema = new mongoose.Schema({
     free: { type: Number, default: 0, min: 0 },
     mrp: { type: Number, default: 0 },
     rate: { type: Number, required: true, min: 0 }, // S. Rate
+    schemePercent: { type: Number, default: 0, min: 0, max: 100 },
     discountPercent: { type: Number, default: 0, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
     gstRate: { type: Number, required: true, enum: GST_RATES, default: 5 },

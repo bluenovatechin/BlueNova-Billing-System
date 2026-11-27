@@ -407,7 +407,12 @@ function debitEntry(name, value) {
  * Builds a Purchase voucher XML envelope.
  * Accounting rule: Supplier is CREDITED (+grandTotal), Purchase & Input GST are DEBITED (-amounts).
  */
+function cancelOf(store, doc, number, vchType) {
+  return buildCancelVoucherXml({ store, invoice: { _id: doc._id, date: doc.date, invoiceNo: number, tally: doc.tally, cancelReason: doc.cancelReason }, vchType });
+}
+
 function buildPurchaseVoucherXml({ store, ledgerMap = {}, bill, action = 'Create' }) {
+  if (action === 'Cancel') return cancelOf(store, bill, bill.billNo, 'Purchase');
   const date = tallyDate(bill.date);
   const t = bill.totals;
   const party = bill.supplierName;
@@ -455,6 +460,7 @@ function buildPurchaseVoucherXml({ store, ledgerMap = {}, bill, action = 'Create
  * Builds a Credit Note (Sales Return) or Debit Note (Purchase/Expiry Return) XML envelope.
  */
 function buildReturnVoucherXml({ store, ledgerMap = {}, note, action = 'Create' }) {
+  if (action === 'Cancel') return cancelOf(store, note, note.noteNo, note.noteType === 'credit_note' ? 'Credit Note' : 'Debit Note');
   const date = tallyDate(note.date);
   const t = note.totals;
   const isCreditNote = note.noteType === 'credit_note';
@@ -512,6 +518,7 @@ function buildReturnVoucherXml({ store, ledgerMap = {}, note, action = 'Create' 
  * Builds a Receipt (from customer), Payment (to supplier), or Expense voucher XML envelope.
  */
 function buildPaymentReceiptXml({ store, ledgerMap = {}, entry, action = 'Create' }) {
+  if (action === 'Cancel') return cancelOf(store, entry, entry.voucherNo, entry.voucherType === 'Receipt' ? 'Receipt' : 'Payment');
   const date = tallyDate(entry.date);
   const vchType = entry.voucherType === 'Receipt' ? 'Receipt' : 'Payment';
   const cashOrBank = cashOrBankLedger(ledgerMap, entry.paymentMode);

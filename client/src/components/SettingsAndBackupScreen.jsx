@@ -5,8 +5,44 @@ import { useT } from '../prefs';
 import { BUSINESS_TYPES, STATES, stateByName, getProfile } from '../utils/industry';
 import { fmtDateTime } from '../utils/format';
 import { Field, Empty, toast } from './ui';
+import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
+import { MENU } from './Sidebar';
+import { DocPrint } from './DocPrint';
+import { DATE_FORMATS, NUMBER_FORMATS, FONTS, TEMPLATE_FIELDS, DEFAULT_TEMPLATES, fillTemplate } from '../utils/printFormat';
+import { GST_RATES } from '../utils/industry';
 
-const TABS = ['Store Details', 'Invoice Design', 'Tally & CA', 'Security & Staff', 'Backup & Audit Log'];
+const DOC_TITLE_KINDS = [['credit_note', 'Credit Note'], ['debit_note', 'Debit Note'], ['receipt', 'Receipt'], ['payment', 'Payment Voucher'], ['purchase', 'Purchase Bill'], ['statement', 'Account Statement']];
+const TEMPLATE_KINDS = [['invoice', 'Bill sent on WhatsApp'], ['statement', 'Account statement'], ['reminder', 'Payment reminder']];
+const SAMPLE_VARS = {
+  store: 'TRICURE LIFE SCIENCE', customer: 'Dhyan Medical', invoiceNo: '0044/2026-27', date: '27/11/2026', amount: '2373.00',
+  words: 'Two Thousand Three Hundred Seventy Three Rupees Only', paid: '0.00', balance: '2373.00', dueDate: '18/12/2026',
+  upi: 'tricure@okhdfc', phone: '9800000000', from: '01/04/2026', to: '27/11/2026', overdue: '1200.00', days: 12
+};
+/** Sample notes / receipts / purchases for the design preview. */
+function sampleDoc(kind) {
+  const line = { name: 'Paracetamol 650 Tablets', hsn: '30049099', batchNo: 'PC2401', expiryDate: '2028-04', qty: 10, unit: 'Strip', rate: 28, gstRate: 5, taxable: 280, cgst: 7, sgst: 7, igst: 0, lineTotal: 294 };
+  const totals = { taxable: 280, cgst: 7, sgst: 7, igst: 0, roundOff: 0, grandTotal: 294 };
+  const now = new Date();
+  if (kind === 'receipt' || kind === 'payment') {
+    return { voucherNo: kind === 'receipt' ? 'REC/2026-27/0012' : 'PAY/2026-27/0007', voucherType: kind === 'receipt' ? 'Receipt' : 'Payment', date: now, partyName: kind === 'receipt' ? 'SAMPLE MEDICAL STORES' : 'SAMPLE DISTRIBUTORS', paymentMode: 'bank', referenceNo: 'UTR 4418827', narration: 'Payment for October bills', amount: 5000, allocations: [{ docType: 'opening', docNo: 'Opening balance', amount: 1200 }, { docType: 'invoice', docNo: '0041/2026-27', amount: 3800 }], onAccount: 0 };
+  }
+  if (kind === 'purchase') return { billNo: 'PUR/2026-27/0031', supplierBillNo: 'SD-7781', date: now, dueDate: new Date(now.getTime() + 30 * 864e5), supplierName: 'SAMPLE DISTRIBUTORS', supplierGstin: '24AAACC1206D1ZM', supplierState: 'Gujarat', supplierDlNumber: '20B-111, 21B-112', lines: [line], totals };
+  return { noteNo: kind === 'debit_note' ? 'DN/2026-27/0003' : 'CN/2026-27/0005', noteType: kind, date: now, partyName: 'SAMPLE MEDICAL STORES', partyGstin: '24BBBCD3407E1ZN', partyState: 'Gujarat', originalInvoiceNo: '0041/2026-27', reason: 'Expiry', lines: [line], totals };
+}
+
+const DOC_TYPES = [
+  ['credit_note', 'Credit note', 'CN'], ['debit_note', 'Debit note', 'DN'], ['expiry_writeoff', 'Write-off', 'WO'],
+  ['receipt', 'Receipt', 'REC'], ['payment', 'Payment', 'PAY'], ['expense', 'Expense', 'EXP'], ['purchase', 'Purchase', 'PUR']
+];
+const SHOW_HIDE = [
+  ['showLogo', 'Logo'], ['showLicenseNumbers', 'Licence numbers'], ['showGstTable', 'GST rate table'], ['showAmountInWords', 'Amount in words'],
+  ['showBank', 'Bank details'], ['showTerms', 'Terms'], ['showFooterNote', 'Footer message'], ['showTime', 'Time of bill'],
+  ['showSignature', 'Authorised signatory'], ['showCustomerSignature', 'Customer signature line'], ['showPharmacist', 'Pharmacist name'],
+  ['showUpiQr', 'UPI QR code to pay']
+];
+const IMAGES = [['logo', 'Logo'], ['signature', 'Signature'], ['stamp', 'Stamp / seal']];
+
+const TABS = ['Store Details', 'Design & Branding', 'Defaults & Messages', 'Tally & CA', 'Security & Staff', 'Backup & Audit Log'];
 
 function storeForm(store) {
   return {
@@ -15,13 +51,26 @@ function storeForm(store) {
     dlNo20B: store.dlNo20B || '', dlNo21B: store.dlNo21B || '', fssaiNo: store.fssaiNo || '',
     pharmacistName: store.pharmacistName || '', pharmacistRegNo: store.pharmacistRegNo || '',
     bankName: store.bankName || '', bankBranch: store.bankBranch || '', bankAccountNo: store.bankAccountNo || '', bankIfsc: store.bankIfsc || '', upiId: store.upiId || '',
-    businessType: store.businessType || 'general', invoicePrefix: store.invoicePrefix || 'INV', allowNegativeStock: Boolean(store.allowNegativeStock),
+    businessType: store.businessType || 'general', invoicePrefix: store.invoicePrefix || 'INV', invoiceNumberFormat: store.invoiceNumberFormat || 'prefix', allowNegativeStock: Boolean(store.allowNegativeStock),
+    expiryReturnCredit: { basis: store.expiryReturnCredit?.basis || 'bill_rate', percent: store.expiryReturnCredit?.percent ?? 100 },
+    creditLimitAction: store.creditLimitAction || 'warn',
     printFormat: store.printFormat || 'standard_a4', tallyCompanyName: store.tallyCompanyName || '', tallyMode: store.tallyMode || 'item',
     logoUrl: store.logoUrl || '', themeColor: store.themeColor || '#2563eb', themeMode: store.themeMode || 'light',
+    appName: store.appName || '',
+    docPrefixes: Object.fromEntries(DOC_TYPES.map(([k, , def]) => [k, store.docPrefixes?.[k] || def])),
+    menuConfig: store.menuConfig || {},
+    billDefaults: { gstRate: store.billDefaults?.gstRate ?? '', unit: store.billDefaults?.unit || '', dueDays: store.billDefaults?.dueDays ?? 21, billMode: store.billDefaults?.billMode || 'Cash', printCopies: store.billDefaults?.printCopies || 1 },
+    messageTemplates: { invoice: store.messageTemplates?.invoice || '', statement: store.messageTemplates?.statement || '', reminder: store.messageTemplates?.reminder || '' },
+    customFields: { items: (store.customFields?.items || []).map(x => ({ ...x })), customers: (store.customFields?.customers || []).map(x => ({ ...x })) },
     invoiceConfig: {
       accentColor: '#0f172a', headerBgColor: '#f8fafc', tagline: '', footerNote: 'Thank you for your business!', termsText: 'Goods once sold will not be taken back.',
       showLogo: true, showGstTable: true, showAmountInWords: true, showSignature: true, showLicenseNumbers: true,
-      ...(store.invoiceConfig || {})
+      showBank: true, showTerms: true, showFooterNote: true, showTime: true, showCustomerSignature: true, showPharmacist: true,
+      titleText: '', extraFooter: '', marginMm: 8, signatureUrl: '', stampUrl: '', columns: {},
+      printLanguage: 'en', dateFormat: 'dd/mm/yyyy', numberFormat: 'indian', fontFamily: 'Arial', showUpiQr: true,
+      docTitles: { credit_note: '', debit_note: '', receipt: '', payment: '', purchase: '', statement: '' },
+      ...(store.invoiceConfig || {}),
+      copyLabels: { original: 'Original Copy', duplicate: 'Duplicate Copy', triplicate: 'Triplicate Copy', ...(store.invoiceConfig?.copyLabels || {}) }
     }
   };
 }
@@ -43,11 +92,16 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
   const [audit, setAudit] = useState([]);
   const [backups, setBackups] = useState({ dir: '', files: [] });
   const [info, setInfo] = useState(null);
+  const [numbering, setNumbering] = useState(null);
+  const [nextNo, setNextNo] = useState('');
 
   const newProfile = getProfile(form.businessType);
   const profileChanged = form.businessType !== store.businessType;
 
-  useEffect(() => { setForm(storeForm(store)); }, [store]);
+  useEffect(() => { setForm(storeForm(store)); }, [store._id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [previewFormat, setPreviewFormat] = useState(store.printFormat || 'standard_a4');
+  const colLayout = previewFormat === 'a5' ? 'standard_a4' : previewFormat;
+  const sample = React.useMemo(() => sampleInvoice(store, getProfile(store.businessType)), [store._id, store.businessType]);
 
   useEffect(() => {
     api.getLedgerMap(store._id).then(setLedgerMap).catch(() => {});
@@ -57,17 +111,90 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
     api.getAuditLogs(store._id).then(setAudit).catch(() => {});
     api.listBackups(store._id).then(setBackups).catch(() => {});
     api.getSystemInfo().then(setInfo).catch(() => {});
+    api.getInvoiceNumbering(store._id).then(n => { setNumbering(n); setNextNo(String(n.next)); }).catch(() => {});
   }, [store._id, dataVersion]);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setCfg = (k, v) => setForm(f => ({ ...f, invoiceConfig: { ...f.invoiceConfig, [k]: v } }));
+  const setColumn = (layout, key, patch) => setForm(f => {
+    const cols = { ...(f.invoiceConfig.columns || {}) };
+    cols[layout] = { ...(cols[layout] || {}), [key]: { show: 'auto', label: '', ...(cols[layout]?.[key] || {}), ...patch } };
+    return { ...f, invoiceConfig: { ...f.invoiceConfig, columns: cols } };
+  });
+  const setMenu = (id, patch) => setForm(f => ({ ...f, menuConfig: { ...(f.menuConfig || {}), [id]: { label: '', hidden: false, ...(f.menuConfig?.[id] || {}), ...patch } } }));
+
+  // Images are saved at once (not with the Save button); only the image fields of the form change
+  const uploadImage = (kind, file) => {
+    if (!file) return;
+    if (file.size > 1024 * 1024) return toast.error(t('Please choose an image under 1 MB'));
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.error(t('Choose a PNG, JPG or WEBP image'));
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const updated = await api.uploadStoreImage(store._id, kind, String(reader.result || ''));
+        setForm(f => ({ ...f, logoUrl: updated.logoUrl, invoiceConfig: { ...f.invoiceConfig, signatureUrl: updated.invoiceConfig?.signatureUrl || '', stampUrl: updated.invoiceConfig?.stampUrl || '' } }));
+        onStoreUpdated(updated);
+        toast.success(t('Image saved'));
+      } catch (err) {
+        toast.error(err.message);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  const removeImage = async (kind) => {
+    try {
+      const updated = await api.removeStoreImage(store._id, kind);
+      setForm(f => ({ ...f, logoUrl: updated.logoUrl, invoiceConfig: { ...f.invoiceConfig, signatureUrl: updated.invoiceConfig?.signatureUrl || '', stampUrl: updated.invoiceConfig?.stampUrl || '' } }));
+      onStoreUpdated(updated);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+  const imageOf = (kind) => (kind === 'logo' ? form.logoUrl : form.invoiceConfig[`${kind}Url`]);
+
+  const exportSettings = async () => {
+    try {
+      const file = await api.exportSettings(store._id);
+      const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `bluenova-settings-${store.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+  const importSettings = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const json = JSON.parse(String(reader.result || ''));
+        if (!window.confirm(t('Apply the design settings from "{from}" to this store? Store details, GSTIN, data and PINs are not changed.', { from: json.from || file.name }))) return;
+        const updated = await api.importSettings(store._id, json);
+        setForm(storeForm(updated));
+        onStoreUpdated(updated);
+        toast.success(t('Settings applied'));
+      } catch (err) {
+        toast.error(err instanceof SyntaxError ? t('This is not a BlueNova settings file') : err.message);
+      }
+    };
+    reader.readAsText(file);
+  };
 
   const saveStore = async (e) => {
     e?.preventDefault();
     if (profileChanged && !window.confirm(`Change store type to "${t(newProfile.label)}"?\n\nScreens, item fields, bill columns, print layout and reports will switch to this industry. Existing bills and items are not changed.`)) return;
     setSaving(true);
     try {
-      const payload = { ...form, gstin: form.gstin.trim().toUpperCase() };
+      const payload = {
+        ...form,
+        gstin: form.gstin.trim().toUpperCase(),
+        billDefaults: { ...form.billDefaults, gstRate: form.billDefaults.gstRate === '' ? null : Number(form.billDefaults.gstRate), dueDays: Number(form.billDefaults.dueDays || 0), printCopies: Number(form.billDefaults.printCopies || 1) },
+        customFields: { items: form.customFields.items.filter(x => x.label.trim()), customers: form.customFields.customers.filter(x => x.label.trim()) }
+      };
       if (profileChanged && form.printFormat === store.printFormat) payload.printFormat = newProfile.defaults.printFormat;
       const updated = await api.updateStore(store._id, payload);
       onStoreUpdated(updated);
@@ -184,13 +311,62 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                 <Field label={t('Phone')}><input className="form-input" disabled={disabled} value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
                 <Field label={t('Email')}><input className="form-input" disabled={disabled} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
                 <Field label={t('Jurisdiction line')} style={{ gridColumn: 'span 2' }}><input className="form-input" disabled={disabled} value={form.jurisdiction} onChange={e => set('jurisdiction', e.target.value)} placeholder={t('e.g. Subject to Ahmedabad jurisdiction')} /></Field>
-                <Field label={t('Invoice prefix')} hint={t('Can only change at the start of a financial year')}><input className="form-input mono" maxLength={8} disabled={disabled} value={form.invoicePrefix} onChange={e => set('invoicePrefix', e.target.value.toUpperCase())} /></Field>
               </div>
             </div>
           </div>
 
           <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title">Store type & billing rules</div></div>
+            <div className="box-card-header"><div className="box-card-title">{t('Bill numbering')}</div></div>
+            <div className="box-card-body">
+              <div className="form-grid g4" style={{ alignItems: 'end' }}>
+                <Field label={t('Number style')} hint={t('Can only change at the start of a financial year')}>
+                  <select className="form-input" disabled={disabled} value={form.invoiceNumberFormat} onChange={e => set('invoiceNumberFormat', e.target.value)}>
+                    <option value="seq_fy">0001/2026-27</option>
+                    <option value="prefix">{(form.invoicePrefix || 'INV')}/2026-27/0001</option>
+                  </select>
+                </Field>
+                {form.invoiceNumberFormat === 'prefix' && (
+                  <Field label={t('Invoice prefix')}><input className="form-input mono" maxLength={8} disabled={disabled} value={form.invoicePrefix} onChange={e => set('invoicePrefix', e.target.value.toUpperCase())} /></Field>
+                )}
+                <Field label={t('Next bill number')} hint={numbering ? t('Next bill: {no} · highest used this year: {h}', { no: numbering.nextInvoiceNo, h: numbering.highestUsed || '—' }) : ''}>
+                  <input type="number" min="1" className="form-input mono" disabled={disabled} value={nextNo} onChange={e => setNextNo(e.target.value)} />
+                </Field>
+                {isOwner && (
+                  <button type="button" className="btn-action btn-light" onClick={async () => {
+                    try {
+                      if (form.invoiceNumberFormat !== store.invoiceNumberFormat || form.invoicePrefix !== store.invoicePrefix) {
+                        const updated = await api.updateStore(store._id, { invoiceNumberFormat: form.invoiceNumberFormat, invoicePrefix: form.invoicePrefix });
+                        onStoreUpdated(updated);
+                      }
+                      const n = await api.setNextInvoiceNumber(store._id, Number(nextNo));
+                      setNumbering(n);
+                      toast.success(t('The next bill will be {no}', { no: n.nextInvoiceNo }));
+                    } catch (err) {
+                      toast.error(err.message);
+                    }
+                  }}>{t('Save numbering')}</button>
+                )}
+              </div>
+              <div className="form-hint">{t('Moving from another billing program in the middle of the year? Enter the next number here (for example 44 if 43 bills were already made) so the series continues without gaps or duplicates.')}</div>
+            </div>
+          </div>
+
+          <div className="box-card">
+            <div className="box-card-header"><div className="box-card-title">{t('Prefixes of other documents')}</div></div>
+            <div className="box-card-body">
+              <div className="form-grid g4">
+                {DOC_TYPES.map(([k, label, def]) => (
+                  <Field key={k} label={t(label)} hint={`${form.docPrefixes[k] || def}/2026-27/0001`}>
+                    <input className="form-input mono" maxLength={8} disabled={disabled} value={form.docPrefixes[k]} onChange={e => set('docPrefixes', { ...form.docPrefixes, [k]: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} />
+                  </Field>
+                ))}
+              </div>
+              <div className="form-hint">{t('Changing a prefix keeps the number series running (the next number does not restart). Saved with the Save button below.')}</div>
+            </div>
+          </div>
+
+          <div className="box-card">
+            <div className="box-card-header"><div className="box-card-title">{t('Store type & billing rules')}</div></div>
             <div className="box-card-body">
               <label className="form-label">{t('Industry (changes screens, item fields, bill columns, print layout and reports)')}</label>
               <div className="choice-grid" style={{ marginBottom: '0.85rem' }}>
@@ -218,7 +394,33 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                     <option value="allow">{t('Allow — stock goes negative')}</option>
                   </select>
                 </Field>
+                <Field label={t("When a credit bill crosses the buyer's credit limit")}>
+                  <select className="form-input" disabled={disabled} value={form.creditLimitAction} onChange={e => set('creditLimitAction', e.target.value)}>
+                    <option value="warn">{t('Warn, then allow')}</option>
+                    <option value="block">{t('Block (only the Owner can allow)')}</option>
+                  </select>
+                </Field>
               </div>
+              {newProfile.features.expiry && (
+                <>
+                  <label className="form-label" style={{ marginTop: '0.5rem' }}>{t('Credit for expired / broken goods returned by buyers')}</label>
+                  <div className="form-grid g3" style={{ alignItems: 'end' }}>
+                    <Field label={t('Based on')}>
+                      <select className="form-input" disabled={disabled} value={form.expiryReturnCredit.basis} onChange={e => set('expiryReturnCredit', { ...form.expiryReturnCredit, basis: e.target.value })}>
+                        <option value="bill_rate">{t('Rate on the sale bill')}</option>
+                        <option value="purchase_rate">{t('Our purchase rate')}</option>
+                        <option value="mrp">{t('MRP (GST taken out)')}</option>
+                      </select>
+                    </Field>
+                    <Field label={t('Percent credited')}>
+                      <input type="number" min="0" max="100" step="1" className="form-input" disabled={disabled} value={form.expiryReturnCredit.percent} onChange={e => set('expiryReturnCredit', { ...form.expiryReturnCredit, percent: e.target.value === '' ? '' : Number(e.target.value) })} />
+                    </Field>
+                    <div className="small muted" style={{ paddingBottom: 8 }}>
+                      {t('Example: an item billed at ₹100 returned expired is credited ₹{x}. Those goods go to expiry stock, not saleable stock.', { x: form.expiryReturnCredit.basis === 'bill_rate' ? Number(form.expiryReturnCredit.percent || 0) : '…' })}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -254,86 +456,312 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
         </form>
       )}
 
-      {tab === 'Invoice Design' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: '1.25rem', alignItems: 'start' }}>
-          <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title"><Palette size={15} style={{ verticalAlign: 'middle' }} /> Logo, colours & invoice text</div></div>
-            <div className="box-card-body">
-              <Field label={t('Logo (PNG / JPG, under 1 MB)')}>
-                <div className="toolbar-group">
-                  {form.logoUrl && <img src={form.logoUrl} alt="" style={{ width: 52, height: 52, objectFit: 'contain', border: '1px solid var(--border-subtle)', borderRadius: 8, background: '#fff' }} />}
-                  <label className="btn-action btn-light" style={{ cursor: 'pointer' }}>
-                    <ImageIcon size={14} /> {form.logoUrl ? 'Change' : 'Upload'}
-                    <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      if (file.size > 1024 * 1024) return toast.error('Please choose an image under 1 MB');
-                      const reader = new FileReader();
-                      reader.onload = () => set('logoUrl', String(reader.result || ''));
-                      reader.readAsDataURL(file);
-                    }} />
-                  </label>
-                  {form.logoUrl && <button type="button" className="btn-action btn-clear" onClick={() => set('logoUrl', '')}>{t('Remove')}</button>}
+      {tab === 'Design & Branding' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.1fr)', gap: '1.25rem', alignItems: 'start' }}>
+          <div>
+            <div className="box-card">
+              <div className="box-card-header"><div className="box-card-title"><Palette size={15} style={{ verticalAlign: 'middle' }} /> {t('Brand')}</div></div>
+              <div className="box-card-body">
+                <div className="form-grid g3">
+                  <Field label={t('App name')} hint={t('Shown in the menu and browser tab')}><input className="form-input" maxLength={30} value={form.appName} placeholder="BlueNova" onChange={e => set('appName', e.target.value)} /></Field>
+                  <Field label={t('App colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.themeColor} onChange={e => set('themeColor', e.target.value)} /></Field>
+                  <Field label={t('Default theme')}>
+                    <select className="form-input" value={form.themeMode} onChange={e => set('themeMode', e.target.value)}>
+                      <option value="light">{t('Light')}</option>
+                      <option value="dark">{t('Dark')}</option>
+                    </select>
+                  </Field>
                 </div>
-              </Field>
-              <div className="form-grid g4" style={{ marginTop: '0.85rem' }}>
-                <Field label={t('App colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.themeColor} onChange={e => set('themeColor', e.target.value)} /></Field>
-                <Field label={t('Default theme')}>
-                  <select className="form-input" value={form.themeMode} onChange={e => set('themeMode', e.target.value)}>
-                    <option value="light">{t('Light')}</option>
-                    <option value="dark">{t('Dark')}</option>
+                <div className="form-grid g3" style={{ marginTop: '0.5rem' }}>
+                  {IMAGES.map(([kind, label]) => (
+                    <div key={kind}>
+                      <div className="form-label">{t(label)}</div>
+                      <div style={{ height: 64, border: '1px dashed var(--border-subtle)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', marginBottom: 6 }}>
+                        {imageOf(kind) ? <img src={imageOf(kind)} alt="" style={{ maxHeight: 56, maxWidth: '90%', objectFit: 'contain' }} /> : <span className="small muted">{t('None')}</span>}
+                      </div>
+                      <div className="toolbar-group">
+                        <label className="btn-action btn-light btn-sm" style={{ cursor: 'pointer' }}>
+                          <ImageIcon size={13} /> {imageOf(kind) ? t('Change') : t('Upload')}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={e => { uploadImage(kind, e.target.files?.[0]); e.target.value = ''; }} />
+                        </label>
+                        {imageOf(kind) && <button type="button" className="btn-action btn-clear btn-sm" onClick={() => removeImage(kind)}>{t('Remove')}</button>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="form-hint">{t('PNG, JPG or WEBP under 1 MB. Images are saved at once. Signature and stamp print above "Authorised Signatory"; a PNG with a transparent background looks best.')}</div>
+              </div>
+            </div>
+
+            <div className="box-card">
+              <div className="box-card-header"><div className="box-card-title">{t('Bill layout')}</div></div>
+              <div className="box-card-body">
+                <div className="form-grid g3">
+                  <Field label={t('Default print layout')}>
+                    <select className="form-input" value={form.printFormat} onChange={e => { set('printFormat', e.target.value); setPreviewFormat(e.target.value); }}>
+                      {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4 (Form 20-B/21-B)')}</option>}
+                      <option value="standard_a4">{t('GST invoice A4')}</option>
+                      <option value="a5">{t('GST invoice A5 (half page)')}</option>
+                      <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
+                    </select>
+                  </Field>
+                  <Field label={t('Title on the bill')}><input className="form-input" maxLength={40} value={form.invoiceConfig.titleText} placeholder={form.gstin ? 'Tax Invoice' : 'Bill of Supply'} onChange={e => setCfg('titleText', e.target.value)} /></Field>
+                  <Field label={t('Page margin (mm)')}><input type="number" min="3" max="20" className="form-input" value={form.invoiceConfig.marginMm} onChange={e => setCfg('marginMm', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
+                  <Field label={t('Font')}>
+                    <select className="form-input" value={form.invoiceConfig.fontFamily} onChange={e => setCfg('fontFamily', e.target.value)}>
+                      {FONTS.map(fn => <option key={fn} value={fn} style={{ fontFamily: fn }}>{fn}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t('Print language')} hint={t('Amount in words stays in English')}>
+                    <select className="form-input" value={form.invoiceConfig.printLanguage} onChange={e => setCfg('printLanguage', e.target.value)}>
+                      <option value="en">English</option>
+                      <option value="gu">ગુજરાતી (Gujarati)</option>
+                    </select>
+                  </Field>
+                  <Field label={t('Date format')}>
+                    <select className="form-input" value={form.invoiceConfig.dateFormat} onChange={e => setCfg('dateFormat', e.target.value)}>
+                      {DATE_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t('Amounts')}>
+                    <select className="form-input" value={form.invoiceConfig.numberFormat} onChange={e => setCfg('numberFormat', e.target.value)}>
+                      {NUMBER_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t('Accent colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.accentColor} onChange={e => setCfg('accentColor', e.target.value)} /></Field>
+                  <Field label={t('Table header colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.headerBgColor} onChange={e => setCfg('headerBgColor', e.target.value)} /></Field>
+                </div>
+                <div className="form-grid g3">
+                  {['original', 'duplicate', 'triplicate'].map(k => (
+                    <Field key={k} label={t({ original: 'Copy 1 name', duplicate: 'Copy 2 name', triplicate: 'Copy 3 name' }[k])}>
+                      <input className="form-input" maxLength={40} value={form.invoiceConfig.copyLabels?.[k] || ''} onChange={e => setCfg('copyLabels', { ...form.invoiceConfig.copyLabels, [k]: e.target.value })} />
+                    </Field>
+                  ))}
+                </div>
+                <div className="form-label">{t('Show on the bill')}</div>
+                <div className="form-grid g3" style={{ fontSize: '0.82rem', gap: '0.35rem 1rem' }}>
+                  {SHOW_HIDE.filter(([k]) => k !== 'showPharmacist' || newProfile.features.pharmacist).map(([k, l]) => (
+                    <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={form.invoiceConfig[k] !== false} onChange={e => setCfg(k, e.target.checked)} /> {t(l)}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="box-card">
+              <div className="box-card-header"><div className="box-card-title">{t('Texts on the bill')}</div></div>
+              <div className="box-card-body">
+                <div className="form-grid g2">
+                  <Field label={t('Tagline under store name')}><input className="form-input" maxLength={200} value={form.invoiceConfig.tagline} onChange={e => setCfg('tagline', e.target.value)} /></Field>
+                  <Field label={t('Footer message')}><input className="form-input" maxLength={200} value={form.invoiceConfig.footerNote} onChange={e => setCfg('footerNote', e.target.value)} /></Field>
+                  <Field label={t('Terms & conditions')}><input className="form-input" maxLength={200} value={form.invoiceConfig.termsText} onChange={e => setCfg('termsText', e.target.value)} /></Field>
+                  <Field label={t('Jurisdiction line')}><input className="form-input" maxLength={120} value={form.jurisdiction} placeholder="Subject to Ahmedabad Jurisdiction" onChange={e => set('jurisdiction', e.target.value)} /></Field>
+                </div>
+                <Field label={t('Extra lines at the bottom')} hint={t('One line each, e.g. bank account for NEFT, return policy')}>
+                  <textarea className="form-input" rows={2} maxLength={500} value={form.invoiceConfig.extraFooter} onChange={e => setCfg('extraFooter', e.target.value)} />
+                </Field>
+              </div>
+            </div>
+
+            <div className="box-card">
+              <div className="box-card-header"><div className="box-card-title">{t('Titles of other documents')}</div></div>
+              <div className="box-card-body">
+                <div className="form-grid g3">
+                  {DOC_TITLE_KINDS.map(([k, def]) => (
+                    <Field key={k} label={t(def)}>
+                      <input className="form-input" maxLength={40} value={form.invoiceConfig.docTitles?.[k] || ''} placeholder={def} onChange={e => setCfg('docTitles', { ...form.invoiceConfig.docTitles, [k]: e.target.value })} />
+                    </Field>
+                  ))}
+                </div>
+                <div className="form-hint">{t('Notes, receipts, payments and purchase prints use the same logo, colours, font, signature and texts as bills.')}</div>
+              </div>
+            </div>
+
+            {PRINT_COLUMNS[previewFormat === 'a5' ? 'standard_a4' : previewFormat] && (
+              <div className="box-card">
+                <div className="box-card-header">
+                  <div className="box-card-title">{t('Columns')} · {previewFormat === 'pharma_a4' ? t('Pharma A4') : t('GST invoice A4 / A5')}</div>
+                  <button type="button" className="link-btn" onClick={() => setCfg('columns', { ...(form.invoiceConfig.columns || {}), [colLayout]: {} })}>{t('Reset')}</button>
+                </div>
+                <div className="table-responsive">
+                  <table className="ms-table">
+                    <thead><tr><th>{t('Column')}</th><th>{t('Name on the bill')}</th><th>{t('Show')}</th></tr></thead>
+                    <tbody>
+                      {PRINT_COLUMNS[colLayout].map(c => {
+                        const cur = form.invoiceConfig.columns?.[colLayout]?.[c.key] || {};
+                        return (
+                          <tr key={c.key}>
+                            <td className="small">{c.label}</td>
+                            <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={c.label} onChange={e => setColumn(colLayout, c.key, { label: e.target.value })} /></td>
+                            <td>
+                              <select className="form-input" style={{ padding: '0.2rem 0.4rem' }} disabled={c.fixed} value={c.fixed ? 'always' : (cur.show || 'auto')} onChange={e => setColumn(colLayout, c.key, { show: e.target.value })}>
+                                <option value="auto">{t('When used')}</option>
+                                <option value="always">{t('Always')}</option>
+                                <option value="never">{t('Never')}</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="box-card-body"><div className="form-hint">{t('"When used" prints the column only if a line on that bill has a value for it.')}</div></div>
+              </div>
+            )}
+
+            <div className="box-card">
+              <div className="box-card-header"><div className="box-card-title">{t('Screens & menu')}</div></div>
+              <div className="table-responsive">
+                <table className="ms-table">
+                  <thead><tr><th>{t('Screen')}</th><th>{t('Name in the menu')}</th><th className="center">{t('Hide')}</th></tr></thead>
+                  <tbody>
+                    {MENU.filter(m => !m.feature || newProfile.features[m.feature]).map(m => {
+                      const def = m.profileLabel ? t(newProfile[m.profileLabel] || m.label) : t(m.label);
+                      const cur = form.menuConfig?.[m.id] || {};
+                      const locked = m.id === 'dashboard' || m.id === 'settings-backup';
+                      return (
+                        <tr key={m.id}>
+                          <td className="small">{def} <span className="muted">· Alt+{m.key}</span></td>
+                          <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={def} onChange={e => setMenu(m.id, { label: e.target.value })} /></td>
+                          <td className="center"><input type="checkbox" disabled={locked} checked={Boolean(cur.hidden) && !locked} onChange={e => setMenu(m.id, { hidden: e.target.checked })} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="toolbar-group" style={{ marginBottom: '1.25rem' }}>
+              <button className="btn-action btn-blue" disabled={saving} onClick={saveStore}><Save size={14} /> {t('Save design')}</button>
+              <button type="button" className="btn-action btn-light" onClick={exportSettings} title={t('Copy this design to another store')}><Download size={14} /> {t('Export settings')}</button>
+              <label className="btn-action btn-light" style={{ cursor: 'pointer' }}>
+                <Upload size={14} /> {t('Import settings')}
+                <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { importSettings(e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+            </div>
+          </div>
+
+          <div className="box-card" style={{ position: 'sticky', top: 12 }}>
+            <div className="box-card-header">
+              <div className="box-card-title">{t('Preview')}</div>
+              <select className="form-input" style={{ width: 'auto', padding: '0.2rem 0.4rem' }} value={previewFormat} onChange={e => setPreviewFormat(e.target.value)}>
+                {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4')}</option>}
+                <option value="standard_a4">{t('GST invoice A4')}</option>
+                <option value="a5">{t('GST invoice A5')}</option>
+                <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
+                <option value="doc:credit_note">{t('Credit Note')}</option>
+                <option value="doc:receipt">{t('Receipt')}</option>
+                <option value="doc:payment">{t('Payment Voucher')}</option>
+                <option value="doc:purchase">{t('Purchase Bill')}</option>
+              </select>
+            </div>
+            <div className="box-card-body" style={{ background: '#e2e8f0', maxHeight: 'calc(100vh - 160px)', overflow: 'auto' }}>
+              <div style={{ zoom: previewFormat === 'thermal_80mm' ? 0.9 : previewFormat === 'a5' ? 0.8 : 0.62, background: '#fff', color: '#0f172a', padding: previewFormat === 'thermal_80mm' ? 8 : 0, maxWidth: previewFormat === 'a5' ? '148mm' : undefined }}>
+                {previewFormat.startsWith('doc:') ? (
+                  <DocPrint kind={previewFormat.slice(4)} doc={sampleDoc(previewFormat.slice(4))} store={{ ...store, ...form, invoiceConfig: form.invoiceConfig }} preview />
+                ) : (
+                  <PrintDocument
+                    invoice={{ ...sample, paymentStatus: 'unpaid' }}
+                    store={{ ...store, ...form, invoiceConfig: form.invoiceConfig }}
+                    profile={newProfile}
+                    format={previewFormat === 'pharma_a4' && !newProfile.features.drugLicense ? 'standard_a4' : previewFormat}
+                    preview
+                  />
+                )}
+              </div>
+            </div>
+            <div className="box-card-body"><div className="form-hint">{t('Sample bill — changes show here at once and are printed after you click "Save design".')}</div></div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'Defaults & Messages' && (
+        <div>
+          <div className="box-card">
+            <div className="box-card-header"><div className="box-card-title">{t('Defaults for new bills and items')}</div></div>
+            <div className="box-card-body">
+              <div className="form-grid g5">
+                <Field label={t('GST % for new items')}>
+                  <select className="form-input" disabled={disabled} value={String(form.billDefaults.gstRate)} onChange={e => set('billDefaults', { ...form.billDefaults, gstRate: e.target.value })}>
+                    <option value="">{t('Industry default')} ({newProfile.defaults.gstRate}%)</option>
+                    {GST_RATES.map(g => <option key={g} value={String(g)}>{g}%</option>)}
                   </select>
                 </Field>
-                <Field label={t('Invoice accent')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.accentColor} onChange={e => setCfg('accentColor', e.target.value)} /></Field>
-                <Field label={t('Header tint')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.headerBgColor} onChange={e => setCfg('headerBgColor', e.target.value)} /></Field>
+                <Field label={t('Unit for new items')}>
+                  <input className="form-input" list="unit-list" maxLength={20} disabled={disabled} value={form.billDefaults.unit} placeholder={newProfile.defaults.unit} onChange={e => set('billDefaults', { ...form.billDefaults, unit: e.target.value })} />
+                  <datalist id="unit-list">{(newProfile.units || []).map(u => <option key={u} value={u} />)}</datalist>
+                </Field>
+                <Field label={t('New bill starts as')}>
+                  <select className="form-input" disabled={disabled} value={form.billDefaults.billMode} onChange={e => set('billDefaults', { ...form.billDefaults, billMode: e.target.value })}>
+                    <option value="Cash">{t('Cash')}</option>
+                    <option value="Credit">{t('Credit (udhaar)')}</option>
+                  </select>
+                </Field>
+                <Field label={t('Due days on credit bills')} hint={t("A customer's own credit days win")}>
+                  <input type="number" min="0" max="365" className="form-input" disabled={disabled} value={form.billDefaults.dueDays} onChange={e => set('billDefaults', { ...form.billDefaults, dueDays: e.target.value })} />
+                </Field>
+                <Field label={t('Copies to print (A4/A5)')}>
+                  <select className="form-input" disabled={disabled} value={form.billDefaults.printCopies} onChange={e => set('billDefaults', { ...form.billDefaults, printCopies: Number(e.target.value) })}>
+                    <option value={1}>1 · {t('Original')}</option>
+                    <option value={2}>2 · {t('Original + Duplicate')}</option>
+                    <option value={3}>3 · {t('Original + Duplicate + Triplicate')}</option>
+                  </select>
+                </Field>
               </div>
-              <div className="form-grid">
-                <Field label={t('Tagline under store name')}><input className="form-input" value={form.invoiceConfig.tagline} onChange={e => setCfg('tagline', e.target.value)} /></Field>
-                <Field label={t('Footer note')}><input className="form-input" value={form.invoiceConfig.footerNote} onChange={e => setCfg('footerNote', e.target.value)} /></Field>
-                <Field label="Terms & conditions"><input className="form-input" value={form.invoiceConfig.termsText} onChange={e => setCfg('termsText', e.target.value)} /></Field>
-              </div>
-              <div className="form-grid g2" style={{ fontSize: '0.82rem' }}>
-                {[['showLogo', 'Show logo'], ['showLicenseNumbers', 'Show licence numbers'], ['showGstTable', 'Show GST rate table'], ['showAmountInWords', 'Show amount in words'], ['showSignature', 'Show authorised signatory']].map(([k, l]) => (
-                  <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={form.invoiceConfig[k] !== false} onChange={e => setCfg(k, e.target.checked)} /> {l}
-                  </label>
-                ))}
-              </div>
-              <p className="small muted" style={{ marginBottom: '0.75rem' }}>{t('Light / dark from the top bar is remembered per computer and overrides the default.')}</p>
-              <button className="btn-action btn-blue" disabled={saving} onClick={saveStore}><Save size={14} /> {t('Save design')}</button>
             </div>
           </div>
 
           <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title">{t('Preview')}</div></div>
-            <div className="box-card-body" style={{ background: '#fff', color: '#0f172a' }}>
-              <div style={{ border: `2px solid ${form.invoiceConfig.accentColor}`, borderRadius: 6, overflow: 'hidden', fontSize: '0.76rem' }}>
-                <div style={{ background: form.invoiceConfig.headerBgColor, padding: '0.75rem', borderBottom: `2px solid ${form.invoiceConfig.accentColor}`, display: 'flex', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    {form.invoiceConfig.showLogo && form.logoUrl && <img src={form.logoUrl} alt="" style={{ width: 40, height: 40, objectFit: 'contain' }} />}
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '0.95rem', color: form.invoiceConfig.accentColor }}>{form.name}</div>
-                      {form.invoiceConfig.tagline && <div style={{ fontStyle: 'italic', color: '#475569' }}>{form.invoiceConfig.tagline}</div>}
-                      <div style={{ color: '#475569' }}>{form.gstin ? `GSTIN: ${form.gstin}` : 'Unregistered'}</div>
-                      {form.invoiceConfig.showLicenseNumbers && (form.dlNo20B || form.fssaiNo) && <div style={{ color: '#64748b' }}>{[form.dlNo20B && `DL ${form.dlNo20B}`, form.fssaiNo && `FSSAI ${form.fssaiNo}`].filter(Boolean).join(' · ')}</div>}
-                    </div>
+            <div className="box-card-header"><div className="box-card-title">{t('Extra fields')}</div></div>
+            <div className="box-card-body">
+              <div className="form-grid g2" style={{ alignItems: 'start' }}>
+                {[['items', t('On items')], ['customers', t('On customers')]].map(([entity, label]) => (
+                  <div key={entity}>
+                    <div className="form-label">{label}</div>
+                    {form.customFields[entity].map((cf, i) => (
+                      <div key={i} className="toolbar-group" style={{ marginBottom: 6 }}>
+                        <input className="form-input" style={{ flex: 1 }} maxLength={30} disabled={disabled} value={cf.label} placeholder={entity === 'items' ? t('e.g. Salt group') : t('e.g. Route')}
+                          onChange={e => set('customFields', { ...form.customFields, [entity]: form.customFields[entity].map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
+                        <label className="small" style={{ display: 'flex', gap: 4, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                          <input type="checkbox" disabled={disabled} checked={Boolean(cf.showOnBill)} onChange={e => set('customFields', { ...form.customFields, [entity]: form.customFields[entity].map((x, j) => (j === i ? { ...x, showOnBill: e.target.checked } : x)) })} /> {t('Print on bill')}
+                        </label>
+                        <button type="button" className="icon-btn" disabled={disabled} onClick={() => set('customFields', { ...form.customFields, [entity]: form.customFields[entity].filter((_, j) => j !== i) })}><Trash2 size={14} color="var(--danger)" /></button>
+                      </div>
+                    ))}
+                    {form.customFields[entity].length < 6 && !disabled && (
+                      <button type="button" className="btn-action btn-light btn-sm" onClick={() => set('customFields', { ...form.customFields, [entity]: [...form.customFields[entity], { label: '', showOnBill: false }] })}>+ {t('Add field')}</button>
+                    )}
                   </div>
-                  <div style={{ textAlign: 'right' }}><strong style={{ color: form.invoiceConfig.accentColor }}>{t('TAX INVOICE')}</strong><div>{form.invoicePrefix}/2026-27/0001</div></div>
-                </div>
-                <div style={{ padding: '0.75rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: 4 }}><span>{t('Sample item × 10 @ ₹100 (5%)')}</span><strong>₹1,050.00</strong></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-                    <div>
-                      {form.invoiceConfig.showAmountInWords && <div style={{ fontWeight: 700 }}>{t('One Thousand Fifty Rupees Only')}</div>}
-                      <div style={{ color: '#64748b' }}>{form.invoiceConfig.termsText}</div>
-                      <div style={{ fontWeight: 700, color: form.invoiceConfig.accentColor }}>{form.invoiceConfig.footerNote}</div>
-                    </div>
-                    {form.invoiceConfig.showSignature && <div style={{ alignSelf: 'flex-end', color: '#475569' }}>{t('Authorised Signatory')}</div>}
-                  </div>
-                </div>
+                ))}
               </div>
+              <div className="form-hint">{t('Up to 6 each. They appear on the item / customer form and in Excel import and export. Removing a field hides it; values already saved are kept.')}</div>
             </div>
           </div>
+
+          <div className="box-card">
+            <div className="box-card-header"><div className="box-card-title">{t('WhatsApp messages')}</div></div>
+            <div className="box-card-body">
+              {TEMPLATE_KINDS.map(([k, label]) => (
+                <div key={k} className="form-grid g2" style={{ alignItems: 'start', marginBottom: '0.75rem' }}>
+                  <Field label={t(label)} hint={`${t('You can use')}: ${TEMPLATE_FIELDS[k].map(x => `{${x}}`).join(' ')}`}>
+                    <textarea className="form-input" rows={6} maxLength={1000} disabled={disabled} value={form.messageTemplates[k] || DEFAULT_TEMPLATES[k]} onChange={e => set('messageTemplates', { ...form.messageTemplates, [k]: e.target.value })} />
+                    {form.messageTemplates[k] && !disabled && <button type="button" className="link-btn" onClick={() => set('messageTemplates', { ...form.messageTemplates, [k]: '' })}>{t('Back to the standard message')}</button>}
+                  </Field>
+                  <div>
+                    <div className="form-label">{t('Example')}</div>
+                    <div style={{ whiteSpace: 'pre-wrap', background: '#dcf8c6', color: '#0f172a', borderRadius: 8, padding: '0.5rem 0.7rem', fontSize: '0.82rem' }}>
+                      {fillTemplate(form.messageTemplates[k] || DEFAULT_TEMPLATES[k], SAMPLE_VARS)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <div className="form-hint">{t('Lines whose fields are empty are left out (for example the UPI line when no UPI ID is set).')}</div>
+            </div>
+          </div>
+          {isOwner && <button className="btn-action btn-blue" disabled={saving} onClick={saveStore} style={{ marginBottom: '1.25rem' }}><Save size={14} /> {t('Save')}</button>}
         </div>
       )}
 

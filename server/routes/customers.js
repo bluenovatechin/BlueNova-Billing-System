@@ -1,17 +1,35 @@
 const express = require('express');
 const router = express.Router();
-const { Customer, Invoice } = require('../models');
+const { Customer, Invoice, Store } = require('../models');
 const { validateGSTIN, resolveStateCode, STATE_GST_CODES } = require('../../shared/gst');
 const { requireRole, recordAudit } = require('../middleware/rbac');
 const { handle, escapeRegex, httpError, pick } = require('../utils/http');
 
-const FIELDS = ['name', 'buyerId', 'area', 'phone', 'address', 'state', 'stateCode', 'gstin', 'dlNumber'];
+const FIELDS = ['name', 'buyerId', 'area', 'phone', 'address', 'state', 'stateCode', 'gstin', 'dlNumber', 'creditLimit', 'creditDays', 'openingBalance'];
+/** Keeps the store's own extra field values: short strings under known keys. */
+function cleanCustomValues(input, defs) {
+  if (input === undefined) return undefined;
+  const keys = new Set((defs || []).map(f => f.key));
+  const out = {};
+  for (const [k, v] of Object.entries(input || {})) {
+    if (!keys.has(k)) continue;
+    const s = String(v ?? '').trim().slice(0, 100);
+    if (s) out[k] = s;
+  }
+  return out;
+}
 
 /** Validates GSTIN / state and returns a clean customer payload. */
 function clean(body, { partial = false } = {}) {
   const c = pick(body, FIELDS);
   for (const k of Object.keys(c)) if (typeof c[k] === 'string') c[k] = c[k].trim();
   if (!partial && !c.name) throw httpError(400, 'Customer name is required');
+  for (const k of ['creditLimit', 'creditDays', 'openingBalance']) {
+    if (c[k] === undefined) continue;
+    const n = c[k] === '' || c[k] === null ? 0 : Number(c[k]);
+    if (!(n >= 0)) throw httpError(400, `${k === 'creditLimit' ? 'Credit limit' : k === 'creditDays' ? 'Credit days' : 'Opening balance'} must be 0 or more`);
+    c[k] = Math.round(n * 100) / 100;
+  }
   if (c.gstin) {
     const check = validateGSTIN(c.gstin);
     if (!check.valid) throw httpError(400, `Invalid GSTIN: ${check.error}`);
@@ -54,6 +72,10 @@ router.post('/', requireRole('owner', 'salesperson'), handle(async (req, res) =>
     const dup = await Customer.findOne({ storeId: req.body.storeId, gstin: data.gstin });
     if (dup) throw httpError(409, `A customer with GSTIN ${data.gstin} already exists: ${dup.name}`);
   }
+  if (req.body.customFields !== undefined) {
+    const store = await Store.findById(req.body.storeId);
+    data.customFields = cleanCustomValues(req.body.customFields, store?.customFields?.customers);
+  }
   const customer = await Customer.create({ storeId: req.body.storeId, ...data });
   await recordAudit({ storeId: customer.storeId, actor: req.actor, action: 'customer.create', entityType: 'Customer', entityId: customer._id, summary: `Added customer ${customer.name}` });
   res.status(201).json(customer);
@@ -66,6 +88,13 @@ router.put('/:id', requireRole('owner', 'salesperson'), handle(async (req, res) 
   const data = clean(req.body, { partial: true });
   if (data.name === '') throw httpError(400, 'Customer name is required');
   if (req.body.gstin === '') { data.gstin = ''; }
+  if (data.openingBalance !== undefined && data.openingBalance < Number(customer.openingPaid || 0) - 0.005) {
+    throw httpError(400, `₹${customer.openingPaid} of the opening balance was already received, so it cannot be set lower than that`);
+  }
+  if (req.body.customFields !== undefined) {
+    const store = await Store.findById(customer.storeId);
+    data.customFields = cleanCustomValues(req.body.customFields, store?.customFields?.customers);
+  }
   customer.set(data);
   await customer.save();
   res.json(customer);

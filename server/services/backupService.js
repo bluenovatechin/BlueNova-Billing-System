@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   Store, StaffUser, AuditLog, Product, Customer, Invoice, PurchaseBill, ReturnNote,
-  VoucherEntry, StockTransaction, TallyLedgerMap, Counter
+  VoucherEntry, StockTransaction, TallyLedgerMap, Counter, Supplier, StoreAsset
 } = require('../models');
 
 const BACKUP_VERSION = 2;
@@ -24,6 +24,8 @@ const KEEP = Number(process.env.BACKUP_KEEP_DAYS || 30);
 const COLLECTIONS = [
   ['products', Product],
   ['customers', Customer],
+  ['suppliers', Supplier],
+  ['storeAssets', StoreAsset],
   ['invoices', Invoice],
   ['purchaseBills', PurchaseBill],
   ['returnNotes', ReturnNote],
@@ -167,6 +169,8 @@ async function replaceStoreData(backup, storeId) {
     await TallyLedgerMap.create({ storeId });
   }
   for (const [key, Model] of COLLECTIONS) {
+    // Backups made before store images were kept apart have no storeAssets: keep the current images
+    if (key === 'storeAssets' && !Array.isArray(backup[key])) continue;
     await Model.deleteMany({ storeId });
     const docs = (backup[key] || []).map(d => new Model(d).toObject({ depopulate: true }));
     if (docs.length) await Model.collection.insertMany(docs, { ordered: false });
@@ -179,12 +183,15 @@ async function replaceStoreData(backup, storeId) {
  */
 async function rebuildCounters(storeId, backup) {
   const max = new Map();
-  const seqOf = (no) => Number(String(no || '').split('/').pop()) || 0;
+  const { parseDocumentSeq } = require('../../shared/gst');
+  const { counterKey, VOUCHER_TYPE } = require('../utils/docNumbers');
+  const seqOf = (no) => parseDocumentSeq(no);
   const bump = (key, no) => max.set(key, Math.max(max.get(key) || 0, seqOf(no)));
   for (const i of backup.invoices || []) bump(i.financialYear, i.invoiceNo);
   for (const p of backup.purchaseBills || []) bump(`PUR-${p.financialYear}`, p.billNo);
-  for (const n of backup.returnNotes || []) bump(`${String(n.noteNo).split('/')[0]}-${n.financialYear}`, n.noteNo);
-  for (const v of backup.voucherEntries || []) bump(`${String(v.voucherNo).split('/')[0]}-${v.financialYear}`, v.voucherNo);
+  // keyed by document TYPE (a store may print its own prefixes)
+  for (const n of backup.returnNotes || []) bump(counterKey(n.noteType, n.financialYear), n.noteNo);
+  for (const v of backup.voucherEntries || []) bump(counterKey(VOUCHER_TYPE[v.voucherType], v.financialYear), v.voucherNo);
   for (const [financialYear, seq] of max) {
     await Counter.updateOne({ storeId, financialYear }, { $max: { seq } }, { upsert: true });
   }

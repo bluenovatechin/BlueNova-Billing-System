@@ -3,7 +3,7 @@ import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, 
 import { api, session } from '../api';
 import { Modal, toast } from './ui';
 import { useT, usePrefs, TEXT_SIZES, LANGUAGES } from '../prefs';
-import { MENU } from './Sidebar';
+import { menuFor, menuLabel } from './Sidebar';
 
 const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Auditor' };
 
@@ -196,12 +196,12 @@ export default function TopHeader({
         </Modal>
       )}
 
-      {showKeys && <ShortcutsModal userRole={userRole} profile={profile} onClose={() => setShowKeys(false)} />}
+      {showKeys && <ShortcutsModal userRole={userRole} profile={profile} store={store} onClose={() => setShowKeys(false)} />}
     </>
   );
 }
 
-export function ShortcutsModal({ userRole, profile, onClose }) {
+export function ShortcutsModal({ userRole, profile, store, onClose }) {
   const t = useT();
   const billing = [
     ['F8', 'Save bill'], ['F9', 'Save & print'], ['F2', 'Go to item search'], ['F4', 'Go to customer'],
@@ -213,8 +213,8 @@ export function ShortcutsModal({ userRole, profile, onClose }) {
         <div>
           <div className="form-label">{t('Open a screen')}</div>
           <table className="kbd-table"><tbody>
-            {MENU.filter(m => m.roles.includes(userRole)).map(m => (
-              <tr key={m.id}><td><kbd className="nav-kbd">Alt {m.key}</kbd></td><td>{t(m.profileLabel ? profile[m.profileLabel] : m.label)}</td></tr>
+            {menuFor(userRole, profile, store).map(m => (
+              <tr key={m.id}><td><kbd className="nav-kbd">Alt {m.key}</kbd></td><td>{menuLabel(m, profile, t)}</td></tr>
             ))}
           </tbody></table>
         </div>
