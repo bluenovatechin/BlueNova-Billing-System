@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import Sidebar, { MENU, menuFor } from './components/Sidebar';
+import Sidebar, { MENU, menuFor, BottomNav } from './components/Sidebar';
 import TopHeader, { ShortcutsModal } from './components/TopHeader';
 import SetupWizard from './components/SetupWizard';
 import DashboardOverview from './components/DashboardOverview';
@@ -14,6 +14,7 @@ import ReturnsNotesScreen from './components/ReturnsNotesScreen';
 import PaymentsAndExpensesScreen from './components/PaymentsAndExpensesScreen';
 import ReportsAndGstScreen from './components/ReportsAndGstScreen';
 import SuppliersScreen from './components/SuppliersScreen';
+import { AuthScreen, ChangePasswordModal, AdminModal } from './components/AccountScreens';
 import ExpiryStockScreen from './components/ExpiryStockScreen';
 import InvoicePrintModal from './components/InvoicePrintModal';
 import { ToastHost, Modal, toast } from './components/ui';
@@ -51,6 +52,14 @@ export default function App() {
   const [actorName, setActorName] = useState(session.name);
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('bluenova_theme') || '');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false); // phone: menu drawer open
+  const [isNarrow, setIsNarrow] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const on = () => setIsNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const [stores, setStores] = useState([]);
   const [currentStoreId, setCurrentStoreId] = useState(() => localStorage.getItem(STORE_KEY) || '');
   const [customers, setCustomers] = useState([]);
@@ -89,30 +98,41 @@ export default function App() {
     return list;
   }, []);
 
+  // Signed-in user (null = show the sign-in screen)
+  const [me, setMe] = useState(null);
+  const [authVersion, setAuthVersion] = useState(0);
+  const [accountModal, setAccountModal] = useState(null); // 'password' | 'admin'
+  const resetToken = new URLSearchParams(window.location.search).get('reset');
+  const signIn = (token) => { session.set({ token }); setLoading(true); setAuthVersion(v => v + 1); };
+  const signOut = () => { session.clear(); setMe(null); setStores([]); setLoading(false); };
+  useEffect(() => {
+    const onOut = () => signOut();
+    window.addEventListener('bluenova:signed-out', onOut);
+    return () => window.removeEventListener('bluenova:signed-out', onOut);
+  }, []);
+
   useEffect(() => {
     (async () => {
+      setBootError('');
+      if (!session.token || resetToken) { setMe(null); setLoading(false); return; }
       try {
-        const [list, me] = await Promise.all([
-          loadStores(),
-          api.getSession().catch(err => { if (err.outdated) throw err; return null; })
-        ]);
-        if (me?.actor) {
-          // The server decides the real role (PIN lock may force Salesman)
-          setUserRole(me.actor.role);
-          setActorName(me.actor.name);
-          session.set({ role: me.actor.role, name: me.actor.name });
-          if (me.securityEnabled && !me.actor.viaSession) session.clear();
-        }
+        const who = await api.me();
+        setMe(who);
+        // The server decides the real role (a staff login, or an Owner switched to Salesman on a shared PC)
+        setUserRole(who.actingRole || who.role || 'owner');
+        setActorName(who.actingName || who.user.name);
+        session.set({ role: who.actingRole || who.role, name: who.actingName || who.user.name });
+        const list = await loadStores();
         if (list.length && !list.some(s => s._id === localStorage.getItem(STORE_KEY))) {
           setCurrentStoreId(list[0]._id);
         }
       } catch (err) {
-        setBootError(err.message);
+        if (err.status === 401) { session.clear(); setMe(null); } else setBootError(err.message);
       } finally {
         setLoading(false);
       }
     })();
-  }, [loadStores]);
+  }, [loadStores, authVersion]);
 
   useEffect(() => {
     if (currentStore?._id) localStorage.setItem(STORE_KEY, currentStore._id);
@@ -225,6 +245,14 @@ export default function App() {
   if (loading) {
     return <div className="setup-wrap muted">{t('Loading BlueNova Billing…')}</div>;
   }
+  if (!me && !bootError) {
+    return (
+      <>
+        <AuthScreen onSignedIn={signIn} resetToken={resetToken} />
+        <ToastHost />
+      </>
+    );
+  }
   if (bootError) {
     return (
       <div className="setup-wrap">
@@ -244,6 +272,7 @@ export default function App() {
       <>
         <SetupWizard
           firstRun
+          onSignOut={signOut}
           onCreated={(store) => {
             setStores([store]);
             setCurrentStoreId(store._id);
@@ -261,8 +290,10 @@ export default function App() {
     <div className="app-shell" style={{ display: 'flex', minHeight: '100vh' }}>
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={(t) => { if (t !== 'generate-bill') setEditingInvoice(null); setActiveTab(t); }}
-        collapsed={sidebarCollapsed}
+        setActiveTab={(t) => { if (t !== 'generate-bill') setEditingInvoice(null); setActiveTab(t); setMobileNav(false); }}
+        mobileOpen={mobileNav}
+        onCloseMobile={() => setMobileNav(false)}
+        collapsed={sidebarCollapsed && !isNarrow}
         setCollapsed={setSidebarCollapsed}
         userRole={userRole}
         profile={profile}
@@ -282,6 +313,11 @@ export default function App() {
           onAddStore={() => setAddingStore(true)}
           themeMode={effectiveTheme}
           onToggleTheme={toggleTheme}
+          me={me}
+          onSignOut={signOut}
+          onChangePassword={() => setAccountModal('password')}
+          onOpenAdmin={() => setAccountModal('admin')}
+          onOpenMenu={() => setMobileNav(true)}
         />
 
         <main className={`app-main ${activeTab === 'generate-bill' ? 'app-main-pos' : ''}`}>
@@ -377,6 +413,9 @@ export default function App() {
       )}
 
       {showKeys && <ShortcutsModal userRole={userRole} profile={profile} store={currentStore} onClose={() => setShowKeys(false)} />}
+      <BottomNav activeTab={activeTab} setActiveTab={(t) => { if (t !== 'generate-bill') setEditingInvoice(null); setActiveTab(t); }} userRole={userRole} profile={profile} store={currentStore} onMore={() => setMobileNav(true)} />
+      {accountModal === 'password' && <ChangePasswordModal onClose={() => setAccountModal(null)} onToken={(tok) => session.set({ token: tok })} />}
+      {accountModal === 'admin' && <AdminModal onClose={() => setAccountModal(null)} />}
 
       {addingStore && (
         <Modal title={t('Add another store')} onClose={() => setAddingStore(false)} width={760}>

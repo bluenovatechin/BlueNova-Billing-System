@@ -24,7 +24,24 @@ function expect(actual) {
 
 const DB = `mongodb://127.0.0.1:27017/bluenova_e2e_${process.pid}_${Date.now()}`;
 let up = false;
-const api = () => request(app);
+// Every request carries the signed-in user's token (ctx.authToken), like the browser does
+const signedIn = (token) => () => {
+  const a = request(app);
+  return new Proxy(a, {
+    get(target, m) {
+      const fn = target[m];
+      if (['get', 'post', 'put', 'delete', 'patch'].includes(m)) {
+        return (url) => {
+          const r = fn.call(target, url);
+          const tok = typeof token === 'function' ? token() : token;
+          return tok ? r.set('Authorization', `Bearer ${tok}`) : r;
+        };
+      }
+      return typeof fn === 'function' ? fn.bind(target) : fn;
+    }
+  });
+};
+const api = signedIn(() => ctx.authToken);
 const owner = (r) => r.set('x-user-role', 'owner');
 
 function futureExpiry(months) {
@@ -38,6 +55,8 @@ beforeAll(async () => {
     await mongoose.connect(DB, { serverSelectionTimeoutMS: 2500 });
     await Promise.all(Object.values(mongoose.models).map(m => m.createIndexes()));
     up = true;
+    const su = await request(app).post('/api/auth/signup').send({ name: 'Test Owner', email: 'owner@test.local', password: 'secret123', businessName: 'Test Business' });
+    ctx.authToken = su.body.token;
   } catch (err) {
     up = false;
     console.warn('E2E MongoDB connection failed:', err.message);
@@ -726,27 +745,91 @@ describe('Offline store end-to-end flow', () => {
     expect(file.settings.customFields.customers[0].label).toBe('Route');
   });
 
-  test('PIN lock: server ignores role header without a valid session', async () => {
+  test('accounts: sign up, sign in, staff logins, and one business can never see another', async () => {
     if (!up) return;
-    const set = await owner(api().post('/api/system/set-pins')).send({ storeId: ctx.store._id, ownerPin: '4321' });
+    const raw = () => request(app);
+    expect((await raw().post('/api/auth/signup').send({ name: 'X', email: 'owner@test.local', password: 'secret123', businessName: 'Dup' })).status).toBe(409);
+    expect((await raw().post('/api/auth/signup').send({ name: 'X', email: 'bad', password: 'secret123', businessName: 'B' })).status).toBe(400);
+    expect((await raw().post('/api/auth/signup').send({ name: 'X', email: 'x@y.in', password: 'short', businessName: 'B' })).status).toBe(400);
+    expect((await raw().post('/api/auth/login').send({ email: 'owner@test.local', password: 'wrong-pass' })).status).toBe(401);
+    const login = await raw().post('/api/auth/login').send({ email: 'OWNER@test.local', password: 'secret123' });
+    expect(login.status).toBe(200);
+    const me = await raw().get('/api/auth/me').set('Authorization', `Bearer ${login.body.token}`);
+    expect(me.body.role).toBe('owner');
+    expect(me.body.storeIds.includes(String(ctx.store._id))).toBe(true);
+
+    // a second business
+    const b = await raw().post('/api/auth/signup').send({ name: 'Other Owner', email: 'other@shop.in', password: 'secret456', businessName: 'Other Shop' });
+    expect(b.status).toBe(201);
+    expect(b.body.adoptedStores).toBe(0);
+    const B = signedIn(b.body.token);
+    expect((await B().get('/api/stores')).body).toHaveLength(0);
+    const bStore = await B().post('/api/stores').send({ name: 'Other Store', state: 'Gujarat', businessType: 'general' });
+    expect(bStore.status).toBe(201);
+    const bStores = (await B().get('/api/stores')).body;
+    expect(bStores.map(s => s.name)).toEqual(['Other Store']);
+    // A's data is invisible and untouchable for B
+    expect((await B().get(`/api/stores/${ctx.store._id}`)).status).toBe(404);
+    expect((await B().get(`/api/products?storeId=${ctx.store._id}`)).body).toHaveLength(0);
+    expect((await B().get(`/api/products/${ctx.dolo._id}`)).status).toBe(404);
+    expect((await B().get('/api/customers')).body).toHaveLength(0);
+    expect((await B().get(`/api/invoices/${ctx.inv1._id}`)).status).toBe(404);
+    expect((await B().put(`/api/stores/${ctx.store._id}`)).send ? (await B().put(`/api/stores/${ctx.store._id}`).send({ name: 'Taken' })).status : 404).toBe(404);
+    expect((await B().put(`/api/products/${ctx.dolo._id}`).send({ price: 1 })).status).toBe(404);
+    expect((await B().post('/api/products').send({ storeId: ctx.store._id, name: 'Sneaky', price: 1 })).status).toBe(404);
+    expect((await B().post('/api/invoices').send({ storeId: ctx.store._id, walkIn: true, lines: [{ name: 'x', qty: 1, rate: 1, gstRate: 5 }] })).status).toBe(404);
+    expect((await B().get(`/api/reports/outstanding?storeId=${ctx.store._id}`)).body.receivables).toHaveLength(0);
+    expect((await B().get(`/api/system/backup/export?storeId=${ctx.store._id}`)).status).toBe(404);
+    // A's backup cannot be restored into B
+    const aBackup = JSON.parse((await api().get(`/api/system/backup/export?storeId=${ctx.store._id}`)).text);
+    expect((await B().post('/api/system/backup/restore').send(aBackup)).status).toBe(403);
+    // and A still sees only A
+    expect((await api().get('/api/stores')).body.some(s => s.name === 'Other Store')).toBe(false);
+
+    // staff login: own role, cannot switch up, removed staff is signed out
+    const add = await api().post('/api/team').send({ name: 'Sales Boy', email: 'sales@test.local', password: 'counter123', role: 'salesperson' });
+    expect(add.status).toBe(201);
+    const staff = await raw().post('/api/auth/login').send({ email: 'sales@test.local', password: 'counter123' });
+    const S = signedIn(staff.body.token);
+    expect((await S().get('/api/auth/me')).body.role).toBe('salesperson');
+    expect((await S().put(`/api/stores/${ctx.store._id}`).send({ phone: '1' })).status).toBe(403);
+    expect((await S().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '' })).status).toBe(403);
+    expect((await S().get('/api/team')).status).toBe(403);
+    expect((await B().get('/api/team')).body.map(m => m.email)).toEqual(['other@shop.in']);
+    const team = (await api().get('/api/team')).body;
+    const sid = team.find(m => m.email === 'sales@test.local')._id;
+    expect((await B().delete(`/api/team/${sid}`)).status).toBe(404);
+    expect((await api().delete(`/api/team/${sid}`)).status).toBe(200);
+    expect((await S().get('/api/auth/me')).status).toBe(401);
+
+    // super admin area is closed to normal owners
+    expect((await api().get('/api/admin/businesses')).status).toBe(403);
+  });
+
+  test('quick role switch on a shared PC: switched-down login cannot act as Owner; PIN brings it back', async () => {
+    if (!up) return;
+    const set = await api().post('/api/system/set-pins').send({ storeId: ctx.store._id, ownerPin: '4321' });
     expect(set.status).toBe(200);
     invalidateSecurityCache();
-    const blocked = await owner(api().put(`/api/stores/${ctx.store._id}`)).send({ name: 'Hacked' });
-    expect(blocked.status).toBe(403);
-    const wrong = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '0000' });
-    expect(wrong.status).toBe(401);
-    const good = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '4321', name: 'Ravi' });
-    expect(good.status).toBe(200);
-    ctx.token = good.body.token;
-    const allowed = await api().put(`/api/stores/${ctx.store._id}`).set('x-session', ctx.token).send({ phone: '99999' });
-    expect(allowed.status).toBe(200);
-    const forged = await api().put(`/api/stores/${ctx.store._id}`).set('x-session', ctx.token.slice(0, -2) + 'xx').send({ phone: '1' });
-    expect(forged.status).toBe(403);
+    const ownerToken = ctx.authToken;
+    const down = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'salesperson', name: 'Counter 1' });
+    expect(down.status).toBe(200);
+    ctx.authToken = down.body.token;
+    expect((await api().get('/api/auth/me')).body.actingRole).toBe('salesperson');
+    expect((await api().put(`/api/stores/${ctx.store._id}`).send({ name: 'Hacked' })).status).toBe(403);
+    expect((await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '0000' })).status).toBe(401);
+    const back = await api().post('/api/system/session').send({ storeId: ctx.store._id, role: 'owner', pin: '4321', name: 'Ravi' });
+    expect(back.status).toBe(200);
+    ctx.authToken = back.body.token;
+    expect((await api().put(`/api/stores/${ctx.store._id}`).send({ phone: '99999' })).status).toBe(200);
+    const forged = await request(app).put(`/api/stores/${ctx.store._id}`).set('Authorization', `Bearer ${ownerToken.slice(0, -2)}xx`).send({ phone: '1' });
+    expect(forged.status).toBe(401);
+    expect((await request(app).get(`/api/products?storeId=${ctx.store._id}`)).status).toBe(401); // no login at all
   });
 
   test('backup -> restore keeps data and invoice numbering', async () => {
     if (!up) return;
-    const auth = (r) => r.set('x-session', ctx.token);
+    const auth = (r) => r;
     const exp = await auth(api().get(`/api/system/backup/export?storeId=${ctx.store._id}`));
     expect(exp.status).toBe(200);
     const backup = JSON.parse(exp.text);
@@ -763,7 +846,7 @@ describe('Offline store end-to-end flow', () => {
 
   test('Tally agent: token, pending documents, ack', async () => {
     if (!up) return;
-    const auth = (r) => r.set('x-session', ctx.token);
+    const auth = (r) => r;
     const t1 = await auth(api().post('/api/ca')).send({ storeId: ctx.store._id, name: 'My CA' });
     expect(t1.status).toBe(201);
     const t2 = await auth(api().post('/api/ca')).send({ storeId: ctx.store._id, name: 'My CA' });

@@ -564,7 +564,9 @@ button, input, select, textarea {
 .muted { color: var(--text-muted); }
 .small { font-size: 0.75rem; }
 .mono { font-family: var(--font-mono); }
-.right { text-align: right; }
+.right,
+.ms-table th.right,
+.ms-table td.right { text-align: right; }
 .center { text-align: center; }
 .strong { font-weight: 700; }
 .nowrap { white-space: nowrap; }

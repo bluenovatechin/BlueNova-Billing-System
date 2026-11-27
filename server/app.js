@@ -20,17 +20,31 @@ const supplierRoutes = require('./routes/suppliers');
 const dataRoutes = require('./routes/data');
 const accountRoutes = require('./routes/accounts');
 const assetRoutes = require('./routes/assets');
+const authRoutes = require('./routes/auth');
+const teamRoutes = require('./routes/team');
+const adminRoutes = require('./routes/admin');
 const { attachActor } = require('./middleware/rbac');
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1); // Render / Vercel sit in front: real client IP for sign-in limits
+
+// Basic security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
 
 // Allow Vercel / cross-origin frontend when CORS_ORIGIN is set (or allow all in cloud deployment)
 const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({
   origin: allowedOrigins.length > 0 ? allowedOrigins : true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-name', 'x-session-token'],
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-name', 'x-session'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  exposedHeaders: ['Content-Disposition']
 }));
 
 // Backup restore files can be large; every other request is limited to 20 MB.
@@ -49,6 +63,9 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'BlueNova Billing Server' });
 });
 
+app.use('/api/auth', authRoutes);
+app.use('/api/team', teamRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api/stores', storeRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/products', productRoutes);

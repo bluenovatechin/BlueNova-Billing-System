@@ -280,22 +280,36 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
     return Number(p.purchaseRate || 0);
   };
 
-  const [invoices, creditNotes] = await Promise.all([
+  const [invoices, creditNotes, writeOffs, expenses] = await Promise.all([
     Invoice.find({ ...filter, isCancelled: false }),
-    ReturnNote.find({ ...filter, noteType: 'credit_note', isCancelled: { $ne: true } })
+    ReturnNote.find({ ...filter, noteType: 'credit_note', isCancelled: { $ne: true } }),
+    ReturnNote.find({ ...filter, noteType: 'expiry_writeoff', isCancelled: { $ne: true } }),
+    VoucherEntry.find({ ...filter, voucherType: 'Expense', isCancelled: { $ne: true } })
   ]);
   const itemStats = new Map();
+  let grossRevenue = 0;
+  let returnsRevenue = 0;
   let totalRevenue = 0;
   let totalCost = 0;
+  let writeOffLoss = 0;
+
   const bump = (line, sign) => {
-    const revenue = sign * Number(line.taxable || 0);
+    const lineTaxable = Number(line.taxable || 0);
+    const revenue = sign * lineTaxable;
     const unitsOut = sign * (Number(line.qty || 0) + Number(line.free || 0));
     const cost = unitCost(line) * unitsOut;
+    if (sign > 0) grossRevenue += lineTaxable;
+    else returnsRevenue += lineTaxable;
     totalRevenue += revenue;
     totalCost += cost;
-    const prev = itemStats.get(line.name) || { name: line.name, soldQty: 0, freeQty: 0, revenue: 0, cost: 0, profit: 0, missingCost: false };
-    prev.soldQty += sign * Number(line.qty || 0);
-    prev.freeQty += sign * Number(line.free || 0);
+    const prev = itemStats.get(line.name) || { name: line.name, soldQty: 0, returnedQty: 0, returnedValue: 0, freeQty: 0, revenue: 0, cost: 0, profit: 0, missingCost: false };
+    if (sign > 0) {
+      prev.soldQty += Number(line.qty || 0);
+      prev.freeQty += Number(line.free || 0);
+    } else {
+      prev.returnedQty += Number(line.qty || 0);
+      prev.returnedValue += lineTaxable;
+    }
     prev.revenue += revenue;
     prev.cost += cost;
     prev.profit = prev.revenue - prev.cost;
@@ -304,20 +318,36 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
   };
   for (const inv of invoices) for (const line of inv.lines || []) bump(line, 1);
   for (const n of creditNotes) for (const line of n.lines || []) bump(line, -1);
+  for (const w of writeOffs) {
+    for (const line of w.lines || []) {
+      const c = unitCost(line) || Number(line.rate || 0);
+      writeOffLoss += c * Number(line.qty || 0);
+    }
+  }
+  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
 
   const items = [...itemStats.values()].map(it => ({
     ...it,
+    returnedValue: round2(it.returnedValue),
     revenue: round2(it.revenue),
     cost: round2(it.cost),
     profit: round2(it.profit),
     marginPercent: it.revenue > 0 ? Math.round((it.profit / it.revenue) * 1000) / 10 : 0
   })).sort((a, b) => b.profit - a.profit);
 
+  const grossProfit = totalRevenue - totalCost;
+  const netProfit = grossProfit - writeOffLoss - totalExpenses;
+
   res.json({
+    grossRevenue: round2(grossRevenue),
+    returnsRevenue: round2(returnsRevenue),
     totalRevenue: round2(totalRevenue),
     totalCost: round2(totalCost),
-    totalProfit: round2(totalRevenue - totalCost),
-    overallMarginPercent: totalRevenue > 0 ? Math.round(((totalRevenue - totalCost) / totalRevenue) * 1000) / 10 : 0,
+    totalProfit: round2(grossProfit),
+    writeOffLoss: round2(writeOffLoss),
+    totalExpenses: round2(totalExpenses),
+    netProfit: round2(netProfit),
+    overallMarginPercent: totalRevenue > 0 ? Math.round((grossProfit / totalRevenue) * 1000) / 10 : 0,
     itemsWithoutCost: items.filter(i => i.missingCost).length,
     items
   });

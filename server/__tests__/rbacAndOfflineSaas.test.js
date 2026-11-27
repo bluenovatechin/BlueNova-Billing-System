@@ -9,7 +9,8 @@ describe('RBAC Permissions, Negative-Stock Guard & Partial Payment Tests', () =>
   });
 
   test('attachActor & requireRole enforce role access and block salesperson from owner/ca routes', async () => {
-    const req = { headers: { 'x-user-role': 'salesperson', 'x-user-name': 'Ramesh' } };
+    // A role header alone is no longer trusted: without a sign-in token the request is refused
+    const req = { method: 'GET', originalUrl: '/api/products', headers: { 'x-user-role': 'owner', 'x-user-name': 'Ramesh' } };
     const res = {
       statusCode: 200,
       body: null,
@@ -19,8 +20,13 @@ describe('RBAC Permissions, Negative-Stock Guard & Partial Payment Tests', () =>
     const next = jest.fn();
 
     await attachActor(req, res, next);
-    expect(req.actor).toEqual({ role: 'salesperson', name: 'Ramesh' });
-    expect(next).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(401);
+    expect(res.body.code).toBe('AUTH_REQUIRED');
+
+    // A signed-in salesman is kept out of owner / CA routes
+    req.actor = { role: 'salesperson', name: 'Ramesh' };
+    res.statusCode = 200;
 
     const guard = requireRole('owner', 'ca');
     const next2 = jest.fn();

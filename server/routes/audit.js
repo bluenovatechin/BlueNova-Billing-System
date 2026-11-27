@@ -8,6 +8,7 @@ const {
 } = require('../middleware/rbac');
 const backup = require('../services/backupService');
 const { handle, httpError } = require('../utils/http');
+const { unscoped } = require('../tenant');
 
 const PIN_RX = /^\d{4,6}$/;
 
@@ -31,14 +32,10 @@ router.post('/session', handle(async (req, res) => {
     const store = await Store.findById(storeId);
     if (!store) throw httpError(404, 'Store not found');
     const stored = store.rolePins?.[role] || '';
-    const locked = await isSecurityEnabled();
-    if (stored || locked) {
+    if (stored) {
       const key = `${storeId}:${role}`;
       const wait = pinLockStatus(key);
       if (wait) throw httpError(429, `Too many wrong PINs. Try again in ${Math.ceil(wait / 60)} minute(s).`);
-      if (!stored) {
-        throw httpError(403, `No ${role === 'owner' ? 'Owner' : 'CA'} PIN is set for this store, but PIN lock is on for another store. Ask the Owner to set one.`);
-      }
       if (!checkPin(pin, stored)) {
         const left = registerPinFailure(key);
         throw httpError(401, left > 0 ? `Wrong PIN. ${left} attempt(s) left.` : 'Wrong PIN. Locked for 5 minutes.');
@@ -50,7 +47,10 @@ router.post('/session', handle(async (req, res) => {
     }
   }
 
-  const token = await signSession({ role, name, storeId: storeId || null });
+  // Only an Owner's login can switch roles; the new sign-in token carries the role (Owner = no limit)
+  if (req.actor?.baseRole !== 'owner') throw httpError(403, 'Only an Owner login can switch roles. Staff sign in with their own account.');
+  const { issueToken } = require('../services/authService');
+  const token = await issueToken(req.auth.user, role === 'owner' ? null : role, role === 'owner' ? '' : name);
   await recordAudit({ storeId, actor: { role, name }, action: 'session.start', entityType: 'Session', summary: `${name} signed in as ${role}` });
   res.json({ token, role, name });
 }));
@@ -181,6 +181,12 @@ router.post('/backup/run', requireRole('owner'), handle(async (req, res) => {
 
 // POST restore a backup (Owner). Body parser for this route allows large files (see app.js).
 router.post('/backup/restore', requireRole('owner'), handle(async (req, res) => {
+  const sid = req.body?.store?._id;
+  if (!sid) throw httpError(400, 'This is not a BlueNova backup file');
+  const mine = await Store.exists({ _id: sid }); // limited to this business
+  const anywhere = await unscoped(() => Store.exists({ _id: sid }));
+  if (!mine && anywhere) throw httpError(403, 'This backup belongs to another business and cannot be restored here.');
+  req.body.store.businessId = req.actor.businessId; // a restored store always joins this business
   const result = await backup.restoreBackup(req.body);
   invalidateSecurityCache();
   await recordAudit({ storeId: result.storeId, actor: req.actor, action: 'backup.restore', entityType: 'Store', entityId: result.storeId, summary: `Restored backup (${result.restoredProducts} items, ${result.restoredInvoices} invoices)` });

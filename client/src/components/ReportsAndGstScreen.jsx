@@ -202,9 +202,32 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
       {tab === 'margins' && margins && (
         <div>
           <div className="kpi-grid" style={{ marginBottom: '1.25rem' }}>
-            <div className="kpi-card"><span className="kpi-label">{t('Net sales (taxable, after returns)')}</span><div className="kpi-value">{inr(margins.totalRevenue, 0)}</div></div>
-            <div className="kpi-card"><span className="kpi-label">{t('Cost of goods (incl. free qty)')}</span><div className="kpi-value">{inr(margins.totalCost, 0)}</div></div>
-            <div className="kpi-card"><span className="kpi-label">{t('Gross profit')}</span><div className="kpi-value text-green">{inr(margins.totalProfit, 0)}</div><div className="kpi-sub">{margins.overallMarginPercent}% margin</div></div>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Gross sales − Returns')}</span>
+              <div className="kpi-value">{inr(margins.totalRevenue, 0)}</div>
+              <div className="kpi-sub">Gross {inr(margins.grossRevenue ?? margins.totalRevenue, 0)} · Returned {inr(margins.returnsRevenue || 0, 0)}</div>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Cost of goods (incl. free qty)')}</span>
+              <div className="kpi-value">{inr(margins.totalCost, 0)}</div>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Gross profit')}</span>
+              <div className="kpi-value text-green">{inr(margins.totalProfit, 0)}</div>
+              <div className="kpi-sub">{margins.overallMarginPercent}% margin</div>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Write-offs & Expenses')}</span>
+              <div className="kpi-value text-red">{inr((margins.writeOffLoss || 0) + (margins.totalExpenses || 0), 0)}</div>
+              <div className="kpi-sub">Write-off {inr(margins.writeOffLoss || 0, 0)} · Exp {inr(margins.totalExpenses || 0, 0)}</div>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Net Profit / Loss')}</span>
+              <div className={`kpi-value ${(margins.netProfit ?? margins.totalProfit) >= 0 ? 'text-green' : 'text-red'}`}>
+                {inr(margins.netProfit ?? margins.totalProfit, 0)}
+              </div>
+              <div className="kpi-sub">After returns, write-offs & expenses</div>
+            </div>
           </div>
           {margins.itemsWithoutCost > 0 && (
             <div className="notice notice-warn">{margins.itemsWithoutCost} item(s) have no purchase rate, so their profit is overstated. Enter purchase bills or set the purchase rate on the item.</div>
@@ -212,13 +235,14 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
           <div className="box-card">
             <div className="table-responsive">
               <table className="ms-table">
-                <thead><tr><th>{t('Item')}</th><th className="right">{t('Sold qty')}</th><th className="right">{t('Free qty')}</th><th className="right">{t('Revenue')}</th><th className="right">{t('Cost')}</th><th className="right">{t('Profit')}</th><th className="right">{t('Margin')}</th></tr></thead>
+                <thead><tr><th>{t('Item')}</th><th className="right">{t('Sold qty')}</th><th className="right">{t('Returned')}</th><th className="right">{t('Free qty')}</th><th className="right">{t('Net revenue')}</th><th className="right">{t('Cost')}</th><th className="right">{t('Profit')}</th><th className="right">{t('Margin')}</th></tr></thead>
                 <tbody>
-                  {margins.items.length === 0 && <Empty colSpan={7}>{t('No sales in this period')}</Empty>}
+                  {margins.items.length === 0 && <Empty colSpan={8}>{t('No sales in this period')}</Empty>}
                   {margins.items.map((it, i) => (
                     <tr key={i}>
                       <td className="strong">{it.name}{it.missingCost && <span className="small text-amber"> {t('· no cost')}</span>}</td>
                       <td className="right">{it.soldQty}</td>
+                      <td className="right text-red">{it.returnedQty ? `${it.returnedQty} (${inr(it.returnedValue || 0)})` : '0'}</td>
                       <td className="right text-amber">{it.freeQty}</td>
                       <td className="right">{inr(it.revenue)}</td>
                       <td className="right">{inr(it.cost)}</td>

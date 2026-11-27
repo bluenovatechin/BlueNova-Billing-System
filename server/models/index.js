@@ -1,3 +1,6 @@
+// Business isolation: must be registered before any model is compiled
+require('mongoose').plugin(require('../tenant').tenantPlugin);
+
 const Store = require('./Store');
 const Customer = require('./Customer');
 const Product = require('./Product');
@@ -14,6 +17,9 @@ const AuditLog = require('./AuditLog');
 const AppSetting = require('./AppSetting');
 const Supplier = require('./Supplier');
 const StoreAsset = require('./StoreAsset');
+const Business = require('./Business');
+const User = require('./User');
+const Membership = require('./Membership');
 
 module.exports = {
   Store,
@@ -31,5 +37,8 @@ module.exports = {
   AuditLog,
   AppSetting,
   Supplier,
-  StoreAsset
+  StoreAsset,
+  Business,
+  User,
+  Membership
 };

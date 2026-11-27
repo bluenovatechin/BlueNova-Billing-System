@@ -1,0 +1,147 @@
+/* ============================================================================
+   Responsive layer: phones and tablets. Desktop styles live in index.css;
+   everything here only applies below the breakpoints, so desktop is unchanged.
+   ≤ 900px  tablet / large phone: drawer menu, bottom tab bar, stacked layouts
+   ≤ 640px  phone: single-column forms, tables become cards
+   ========================================================================== */
+
+/* ---- sign-in screens (all sizes) */
+.auth-wrap { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 1rem; background: var(--bg-app); }
+.auth-card { width: 100%; max-width: 420px; margin: 0; }
+.auth-card .box-card-body { padding: 1.5rem; }
+.auth-brand { font-weight: 800; font-size: 1.35rem; color: var(--primary); margin-bottom: 0.9rem; letter-spacing: -0.01em; }
+.auth-brand span { color: var(--text-secondary); font-weight: 600; }
+.auth-submit { width: 100%; justify-content: center; min-height: 46px; margin-top: 0.4rem; font-size: 1rem; }
+.auth-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; font-size: 0.9rem; }
+.auth-card .form-input { min-height: 44px; font-size: 16px; }
+.user-menu-account { padding: 0.55rem 0.8rem 0.6rem; border-bottom: 1px solid var(--border-subtle); margin-bottom: 0.3rem; line-height: 1.35; }
+
+.mobile-only { display: none !important; }
+.bottom-nav, .drawer-backdrop { display: none; }
+
+@media (max-width: 900px) {
+  .mobile-only { display: inline-flex !important; }
+  .desktop-only, .nav-kbd { display: none !important; }
+
+  /* menu becomes a slide-in drawer */
+  .app-shell { display: block !important; }
+  .app-sidebar {
+    position: fixed !important; top: 0; bottom: 0; left: 0; z-index: 1001;
+    width: min(300px, 86vw) !important; transform: translateX(-105%); transition: transform 0.22s ease;
+    box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25); overflow-y: auto;
+  }
+  .app-sidebar.mobile-open { transform: none; }
+  .app-sidebar .nav-item { min-height: 46px; font-size: 0.95rem; }
+  .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, 0.45); }
+
+  /* bottom tab bar */
+  .bottom-nav {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+    background: var(--bg-surface); border-top: 1px solid var(--border-subtle);
+    padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+  .bottom-nav button {
+    flex: 1; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    background: none; border: 0; color: var(--text-secondary); font-size: 0.7rem; cursor: pointer; padding: 0.35rem 0.15rem;
+  }
+  .bottom-nav button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bottom-nav button.active { color: var(--primary); font-weight: 700; }
+
+  /* top bar: compact */
+  .main-content-area { min-height: 100vh; }
+  .top-navbar { position: sticky; top: 0; z-index: 800; padding: 0.45rem 0.6rem !important; gap: 0.4rem; }
+  .top-date, .status-pill, .user-btn-text { display: none !important; }
+  .store-pill { min-width: 0; max-width: 64vw; }
+  .store-pill select, .store-pill .strong { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-menu { position: fixed !important; left: 0.5rem !important; right: 0.5rem !important; top: 56px !important; width: auto !important; max-height: 75vh; overflow-y: auto; }
+
+  /* page area: room for the bottom bar */
+  .app-main, .app-main-pos { padding: 0.8rem 0.75rem calc(74px + env(safe-area-inset-bottom)) !important; overflow: visible !important; display: block !important; }
+  .page-title { font-size: 1.2rem; line-height: 1.3; }
+  .page-subtitle { font-size: 0.85rem; }
+  .box-card { margin-bottom: 0.85rem; border-radius: 12px; }
+  .box-card-header { flex-wrap: wrap; gap: 0.5rem; padding: 0.7rem 0.85rem !important; }
+  .box-card-body { padding: 0.85rem !important; }
+  .toolbar { align-items: stretch; }
+  .toolbar-group { gap: 0.45rem; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .tabs .btn-action { flex-shrink: 0; }
+
+  /* touch sizes; 16px inputs stop iPhones zooming in */
+  .form-input, select.form-input, textarea.form-input { font-size: 16px !important; min-height: 44px; }
+  .btn-action { min-height: 42px; }
+  .btn-action.btn-sm { min-height: 36px; padding-left: 0.65rem; padding-right: 0.65rem; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .link-btn { min-height: 36px; }
+
+  /* grids: fewer columns */
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.6rem !important; }
+  .kpi-value { font-size: 1.25rem !important; }
+  .g3, .g4, .g5, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .span2, .span3 { grid-column: auto !important; }
+  /* a field set to span 2-3 columns takes the whole row (otherwise it adds a hidden extra column) */
+  .app-main [style*="grid-column: span"]:not(.print-sheet *), .ms-modal [style*="grid-column: span"] { grid-column: 1 / -1 !important; }
+  .app-main [style*="grid-template-columns"]:not(.print-sheet *):not(.print-sheet) { grid-template-columns: minmax(0, 1fr) !important; }
+  .app-main [style*="position: sticky"]:not(.print-sheet *) { position: static !important; }
+
+  /* billing screen: one column; the totals and Save buttons stay reachable */
+  .pos { display: block !important; }
+  .pos-left, .pos-right { display: block !important; }
+  .pos-panel { margin-bottom: 0.75rem; }
+  .pos-right .grow { overflow: visible !important; }
+  .pos-actions { position: sticky; bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 50; background: var(--bg-surface); box-shadow: 0 -6px 16px rgba(15, 23, 42, 0.08); border-radius: 12px; }
+  .pos-actions .btn-action { min-height: 48px; font-size: 0.95rem; }
+  .bill-table { min-width: 720px; }
+  .pos-panel .table-responsive, .box-card .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: none !important; }
+
+  /* windows open full screen, above the top bar and the tab bar; messages above everything */
+  .ms-modal-backdrop, .modal-overlay { padding: 0 !important; align-items: stretch !important; z-index: 1100 !important; }
+  .toast-host { z-index: 1300 !important; left: 0.5rem; right: 0.5rem; }
+  .ms-modal, .modal-content { max-width: 100% !important; width: 100% !important; height: 100% !important; max-height: 100% !important; border-radius: 0 !important; display: flex; flex-direction: column; }
+  .ms-modal-body { flex: 1; overflow-y: auto; padding: 1rem !important; }
+  .ms-modal-footer { position: sticky; bottom: 0; background: var(--bg-surface); flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom)) !important; }
+  .ms-modal-footer .btn-action { flex: 1; justify-content: center; }
+  .modal-content > div:last-child { overflow: auto; -webkit-overflow-scrolling: touch; padding: 0.75rem !important; }
+  .modal-content > .no-print { position: sticky; top: 0; z-index: 2; background: var(--bg-surface); }
+  .modal-content .toolbar-group { width: 100%; }
+  .modal-content .toolbar-group select { flex: 1; min-width: 0; }
+}
+
+@media (max-width: 640px) {
+  .g2, .g3, .g4, .g5, .g6 { grid-template-columns: minmax(0, 1fr) !important; }
+  .kpi-card { padding: 0.75rem !important; }
+  .kpi-sub { font-size: 0.72rem; }
+  .toolbar > .toolbar-group, .toolbar > div { width: 100%; }
+  .toolbar .form-input[style*="width"] { width: 100% !important; }
+  .box-card-header > div[style*="width"] { width: 100% !important; }
+
+  /* lists: every row becomes a card (labels come from the column headers) */
+  .ms-table.cardify { min-width: 0 !important; }
+  .ms-table.cardify thead { display: none; }
+  .ms-table.cardify, .ms-table.cardify tbody, .ms-table.cardify tr, .ms-table.cardify td { display: block; width: 100%; }
+  .ms-table.cardify tr {
+    background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 12px;
+    margin: 0 0 0.6rem; padding: 0.45rem 0.75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .ms-table.cardify tr:hover { background: var(--bg-surface); }
+  .ms-table.cardify td {
+    display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+    padding: 0.32rem 0 !important; border: 0 !important; text-align: right !important; font-size: 0.9rem; min-height: 0;
+  }
+  .ms-table.cardify td::before {
+    content: attr(data-label); flex-shrink: 0; max-width: 46%; text-align: left;
+    color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em;
+  }
+  .ms-table.cardify td[data-label=""]::before { content: none; }
+  .ms-table.cardify td[data-label=""] { justify-content: flex-end; }
+  .ms-table.cardify td:first-child { font-size: 0.98rem; }
+  .ms-table.cardify td[colspan] { display: block; text-align: left !important; }
+  .ms-table.cardify td .form-input { max-width: 60%; }
+  .ms-table.cardify td.nowrap, .ms-table.cardify td.right.nowrap { flex-wrap: wrap; }
+  .table-responsive { overflow: visible !important; }
+  .ms-table.cardify + * { margin-top: 0; }
+}
+
+@media print {
+  .bottom-nav, .drawer-backdrop { display: none !important; }
+}

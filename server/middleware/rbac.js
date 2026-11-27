@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const { AuditLog, Store, AppSetting } = require('../models');
+const { runScoped, currentScope } = require('../tenant');
 
 const VALID_ROLES = ['owner', 'salesperson', 'ca'];
 const SESSION_HOURS = 12;
@@ -48,9 +49,9 @@ function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-async function signSession(payload) {
+async function signSession(payload, hours = SESSION_HOURS) {
   const secret = await getSecret();
-  const body = b64url(JSON.stringify({ ...payload, exp: Date.now() + SESSION_HOURS * 3600 * 1000 }));
+  const body = b64url(JSON.stringify({ ...payload, exp: Date.now() + hours * 3600 * 1000 }));
   const sig = b64url(crypto.createHmac('sha256', secret).update(body).digest());
   return `${body}.${sig}`;
 }
@@ -66,7 +67,7 @@ async function verifySession(token) {
   try {
     const payload = JSON.parse(Buffer.from(body.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
     if (!payload.exp || payload.exp < Date.now()) return null;
-    if (!VALID_ROLES.includes(payload.role)) return null;
+    if (payload.kind !== 'auth' && !VALID_ROLES.includes(payload.role)) return null;
     return payload;
   } catch {
     return null;
@@ -131,20 +132,23 @@ function clearPinFailures(key) {
 
 // ------------------------------------------------------------------ lock mode
 
-let lockCache = { value: false, at: 0 };
+// Per business: is a role PIN set on any of its stores?
+const lockCache = new Map();
 
 async function isSecurityEnabled() {
   if (mongoose.connection.readyState !== 1) return false;
-  if (Date.now() - lockCache.at < 15000) return lockCache.value;
+  const key = String(currentScope()?.businessId || 'none');
+  const hit = lockCache.get(key);
+  if (hit && Date.now() - hit.at < 15000) return hit.value;
   const exists = await Store.exists({
     $or: [{ 'rolePins.owner': { $nin: ['', null] } }, { 'rolePins.ca': { $nin: ['', null] } }]
   });
-  lockCache = { value: Boolean(exists), at: Date.now() };
-  return lockCache.value;
+  lockCache.set(key, { value: Boolean(exists), at: Date.now() });
+  return Boolean(exists);
 }
 
 function invalidateSecurityCache() {
-  lockCache = { value: false, at: 0 };
+  lockCache.clear();
 }
 
 // ------------------------------------------------------------------ middleware
@@ -153,23 +157,39 @@ function defaultName(role) {
   return role === 'owner' ? 'Owner' : role === 'ca' ? 'CA / Auditor' : 'Salesman';
 }
 
+// Requests that work without signing in
+const OPEN_PATHS = [/^\/api\/health$/, /^\/api\/auth\/(signup|login|forgot|reset|config)$/];
+
+/**
+ * Every other request needs a signed-in user (Authorization: Bearer <token>).
+ * The user's business decides which stores the request may touch (enforced in the database layer,
+ * see server/tenant.js). On a shared counter PC an Owner's login can act as Salesman / CA through
+ * the quick PIN switch (x-session); staff logins always keep their own role.
+ */
 async function attachActor(req, res, next) {
   try {
-    const session = await verifySession(req.headers['x-session']);
-    if (session) {
-      req.actor = { role: session.role, name: session.name || defaultName(session.role), viaSession: true };
-      return next();
+    const path = req.originalUrl.split('?')[0];
+    if (req.method === 'OPTIONS') return next();
+    if (OPEN_PATHS.some(rx => rx.test(path))) return next();
+    const { authenticate } = require('../services/authService');
+    const auth = await authenticate(req.headers.authorization);
+    if (!auth) return res.status(401).json({ error: 'Please sign in again.', code: 'AUTH_REQUIRED' });
+    if (auth.business && auth.business.status !== 'active' && !auth.superAdmin) {
+      return res.status(403).json({ error: 'This business account is suspended. Please contact support.', code: 'SUSPENDED' });
     }
-    const locked = await isSecurityEnabled();
-    if (locked) {
-      req.actor = { role: 'salesperson', name: 'Salesman', viaSession: false };
-      return next();
+    const base = auth.membership?.role || null;
+    const adminArea = path.startsWith('/api/admin');
+    if (!base && !(auth.superAdmin && adminArea)) {
+      return res.status(403).json({ error: 'Your account is not linked to a business.', code: 'NO_BUSINESS' });
     }
-    const rawRole = String(req.headers['x-user-role'] || 'owner').toLowerCase();
-    const role = VALID_ROLES.includes(rawRole) ? rawRole : 'owner';
-    const name = String(req.headers['x-user-name'] || defaultName(role)).slice(0, 80);
-    req.actor = { role, name };
-    next();
+    // An Owner's login switched down on a shared PC carries the lower role inside the token itself
+    const capped = base === 'owner' && VALID_ROLES.includes(auth.cap);
+    const role = capped ? auth.cap : (base || 'owner');
+    const name = (capped && auth.capName) || auth.user.name;
+    req.auth = auth;
+    req.actor = { role, name, userId: auth.user._id, baseRole: base, businessId: auth.business?._id, viaSession: capped };
+    // Super Admin sees every business only in the admin area; elsewhere they work in their own business
+    runScoped({ storeIds: auth.storeIds, businessId: auth.business?._id, superAdmin: Boolean(auth.superAdmin && adminArea) }, () => next());
   } catch (err) {
     next(err);
   }

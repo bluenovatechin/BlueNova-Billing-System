@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const { BUSINESS_TYPES } = require('../../shared/industry');
 
 const storeSchema = new mongoose.Schema({
+  // The business (tenant) this store belongs to; every user sees only their business's stores
+  businessId: { type: mongoose.Schema.Types.ObjectId, ref: 'Business', index: true },
   name: { type: String, required: true, trim: true },
   address: { type: String, default: '', trim: true },
   state: { type: String, required: true, trim: true },
@@ -133,6 +135,6 @@ const storeSchema = new mongoose.Schema({
     owner: { type: String, default: '' },
     ca: { type: String, default: '' }
   }
-}, { timestamps: true });
+}, { timestamps: true, tenantKey: '_id' });
 
 module.exports = mongoose.model('Store', storeSchema);

@@ -8,8 +8,10 @@ const request = require('supertest');
 const ExcelJS = require('exceljs');
 const app = require('../server/app');
 const DB = `mongodb://127.0.0.1:27017/bluenova_rt_${Date.now()}`;
-const owner = (r) => r.set('x-user-role', 'owner');
+let TOKEN = '';
+const owner = (r) => r.set('Authorization', `Bearer ${TOKEN}`);
 const api = () => request(app);
+const signIn = async () => { TOKEN = (await request(app).post('/api/auth/signup').send({ name: 'RT', email: `rt${Date.now()}@test.local`, password: 'secret123', businessName: 'RT' })).body.token; };
 const exp = (m) => { const d = new Date(); d.setMonth(d.getMonth() + m); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const bin = (r) => r.buffer(true).parse((res, cb) => { const c = []; res.on('data', x => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
 const problems = [];
@@ -38,6 +40,7 @@ async function toCsv(buf) {
 
 (async () => {
   await mongoose.connect(DB);
+  await signIn();
   try {
     // ---------------- pharma store with every kind of item
     const s = (await owner(api().post('/api/stores')).send({ name: 'RT Pharma', state: 'Gujarat', businessType: 'pharma' })).body;

@@ -198,8 +198,7 @@ router.get('/:id', handle(async (req, res) => {
 
 // CREATE store (first-run setup is open; afterwards Owner only)
 router.post('/', handle(async (req, res) => {
-  const count = await Store.countDocuments();
-  if (count > 0 && req.actor?.role !== 'owner') throw httpError(403, 'Only the Owner can add another store');
+  if (req.actor?.role !== 'owner') throw httpError(403, 'Only the Owner can add a store');
   const d = clean(req.body);
   if (!d.name) throw httpError(400, 'Store name is required');
   if (!d.stateCode) throw httpError(400, 'State is required');

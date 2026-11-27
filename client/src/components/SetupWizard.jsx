@@ -9,7 +9,7 @@ import { Field } from './ui';
  * First-run store setup (also used for "Add another store").
  * Only the essentials; everything else lives in Settings.
  */
-export default function SetupWizard({ onCreated, firstRun = false }) {
+export default function SetupWizard({ onCreated, firstRun = false, onSignOut }) {
   const t = useT();
   const [form, setForm] = useState({
     name: '',
@@ -87,6 +87,7 @@ export default function SetupWizard({ onCreated, firstRun = false }) {
       <button type="submit" className="btn-action btn-blue" disabled={saving}>
         {saving ? t('Creating…') : t('Create Store & Start')}
       </button>
+      {onSignOut && <button type="button" className="link-btn" style={{ marginLeft: 12 }} onClick={onSignOut}>{t('Sign out')}</button>}
     </form>
   ); if (!firstRun) return body;
   return (

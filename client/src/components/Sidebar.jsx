@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Sparkles, LayoutDashboard, FilePlus2, FileText, Package, TableProperties, Users, Settings,
-  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2
+  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2, Menu, X
 } from 'lucide-react';
 import { useT } from '../prefs';
 
@@ -30,7 +30,28 @@ export const menuFor = (userRole, profile, store) => MENU
 /** The name shown for a screen: the store's own name for it, else the industry name, else the default. */
 export const menuLabel = (m, profile, t) => m.customLabel || (m.profileLabel ? t(profile?.[m.profileLabel] || m.label) : t(m.label));
 
-export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollapsed, userRole = 'owner', profile, store }) {
+const BOTTOM = ['dashboard', 'generate-bill', 'invoices-history', 'medicines-db', 'payments-expenses'];
+
+/** Phones: the four main screens + "More" (opens the full menu drawer). */
+export function BottomNav({ activeTab, setActiveTab, userRole, profile, store, onMore }) {
+  const t = useT();
+  const items = menuFor(userRole, profile, store).filter(m => BOTTOM.includes(m.id)).slice(0, 4);
+  return (
+    <nav className="bottom-nav no-print" aria-label={t('Main')}>
+      {items.map(m => {
+        const Icon = m.icon;
+        return (
+          <button key={m.id} type="button" className={activeTab === m.id ? 'active' : ''} onClick={() => setActiveTab(m.id)}>
+            <Icon size={20} /><span>{menuLabel(m, profile, t)}</span>
+          </button>
+        );
+      })}
+      <button type="button" onClick={onMore}><Menu size={20} /><span>{t('More')}</span></button>
+    </nav>
+  );
+}
+
+export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollapsed, userRole = 'owner', profile, store, mobileOpen = false, onCloseMobile }) {
   const t = useT();
   const items = menuFor(userRole, profile, store);
   const groups = [];
@@ -41,7 +62,9 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
   }
 
   return (
-    <aside className={`app-sidebar no-print ${collapsed ? 'collapsed' : ''}`} style={{ width: collapsed ? '68px' : '228px' }}>
+    <>
+    {mobileOpen && <div className="drawer-backdrop no-print" onClick={onCloseMobile} />}
+    <aside className={`app-sidebar no-print ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`} style={{ width: collapsed ? '68px' : '228px' }}>
       <div className="sidebar-header">
         <div className="sidebar-brand">
           {store?.logoUrl
@@ -49,9 +72,10 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
             : <Sparkles size={20} style={{ color: 'var(--primary)' }} />}
           {!collapsed && <span>{store?.appName || 'BlueNova'}</span>}
         </div>
-        <button className="sidebar-toggle-btn" onClick={() => setCollapsed(!collapsed)} title={collapsed ? t('Expand') : t('Collapse')}>
+        <button className="sidebar-toggle-btn desktop-only" onClick={() => setCollapsed(!collapsed)} title={collapsed ? t('Expand') : t('Collapse')}>
           {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
+        <button className="sidebar-toggle-btn mobile-only" onClick={onCloseMobile} aria-label={t('Close menu')}><X size={18} /></button>
       </div>
 
       <nav className="sidebar-nav">
@@ -79,5 +103,6 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
         ))}
       </nav>
     </aside>
+    </>
   );
 }

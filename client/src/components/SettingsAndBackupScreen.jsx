@@ -7,6 +7,7 @@ import { fmtDateTime } from '../utils/format';
 import { Field, Empty, toast } from './ui';
 import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
 import { MENU } from './Sidebar';
+import { TeamCard } from './AccountScreens';
 import { DocPrint } from './DocPrint';
 import { DATE_FORMATS, NUMBER_FORMATS, FONTS, TEMPLATE_FIELDS, DEFAULT_TEMPLATES, fillTemplate } from '../utils/printFormat';
 import { GST_RATES } from '../utils/industry';
@@ -828,8 +829,9 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
         </div>
       )}
 
+      {tab === 'Security & Staff' && isOwner && <TeamCard />}
       {tab === 'Security & Staff' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', alignItems: 'start' }}>
+        <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', alignItems: 'start' }}>
           <div className="box-card">
             <div className="box-card-header"><div className="box-card-title"><Lock size={15} style={{ verticalAlign: 'middle' }} /> {t('Role PINs')}</div></div>
             <div className="box-card-body">

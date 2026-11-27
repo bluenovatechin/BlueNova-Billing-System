@@ -8,6 +8,6 @@ const caSchema = new mongoose.Schema({
   password: { type: String },
   agentToken: { type: String, required: true, unique: true }, // Hashed token (e.g. SHA-256)
   stores: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Store' }]
-}, { timestamps: true });
+}, { timestamps: true, tenantKey: 'stores' });
 
 module.exports = mongoose.model('CA', caSchema);

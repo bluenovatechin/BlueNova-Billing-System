@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check } from 'lucide-react';
+import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check, LogOut, KeyRound, ShieldCheck, Menu } from 'lucide-react';
 import { api, session } from '../api';
 import { Modal, toast } from './ui';
 import { useT, usePrefs, TEXT_SIZES, LANGUAGES } from '../prefs';
@@ -9,7 +9,7 @@ const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Auditor'
 
 export default function TopHeader({
   store, stores, profile, agentStatus, userRole, actorName, onRoleChanged, onSwitchStore, onAddStore,
-  themeMode = 'light', onToggleTheme
+  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu
 }) {
   const t = useT();
   const { lang, setLang, textSize, setTextSize } = usePrefs();
@@ -72,6 +72,7 @@ export default function TopHeader({
     <>
       <header className="top-navbar no-print">
         <div className="top-left">
+          <button type="button" className="icon-btn mobile-only" onClick={onOpenMenu} aria-label={t('Menu')}><Menu size={22} /></button>
           <div className="top-pill store-pill">
             <Building2 size={15} color="var(--primary)" />
             {stores.length > 1 || userRole === 'owner' ? (
@@ -110,8 +111,15 @@ export default function TopHeader({
 
             {menuOpen && (
               <div className="user-menu">
-                <div className="user-menu-title">{t('Switch user role')}</div>
-                {Object.keys(ROLE_LABEL).map(r => (
+                {me && (
+                  <div className="user-menu-account">
+                    <div className="strong">{me.user.name}</div>
+                    <div className="small muted">{me.user.email}</div>
+                    {me.business && <div className="small muted">{me.business.name}</div>}
+                  </div>
+                )}
+                {me?.role === 'owner' && <div className="user-menu-title">{t('Switch user role (shared counter PC)')}</div>}
+                {me?.role === 'owner' && Object.keys(ROLE_LABEL).map(r => (
                   <button key={r} type="button" className="user-menu-item" onClick={() => (r === userRole ? setMenuOpen(false) : openSwitch(r))}>
                     <span style={{ width: 16 }}>{r === userRole && <Check size={14} />}</span>{t(ROLE_LABEL[r])}
                     {r !== 'salesperson' && <Lock size={12} className="muted" style={{ marginLeft: 'auto' }} />}
@@ -146,10 +154,25 @@ export default function TopHeader({
                 </div>
 
                 <div className="user-menu-sep" />
-                <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); setShowKeys(true); }}>
+                <button type="button" className="user-menu-item desktop-only" onClick={() => { setMenuOpen(false); setShowKeys(true); }}>
                   <span style={{ width: 16 }}><Keyboard size={14} /></span>{t('Keyboard shortcuts')}
                   <kbd className="nav-kbd" style={{ marginLeft: 'auto' }}>?</kbd>
                 </button>
+                {me && (
+                  <>
+                    <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onChangePassword(); }}>
+                      <span style={{ width: 16 }}><KeyRound size={14} /></span>{t('Change password')}
+                    </button>
+                    {me.superAdmin && (
+                      <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onOpenAdmin(); }}>
+                        <span style={{ width: 16 }}><ShieldCheck size={14} /></span>{t('Platform admin')}
+                      </button>
+                    )}
+                    <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onSignOut(); }}>
+                      <span style={{ width: 16 }}><LogOut size={14} /></span>{t('Sign out')}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>

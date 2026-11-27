@@ -2,7 +2,8 @@ const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const API_BASE = `${API_ORIGIN}/api`;
 
 // ------------------------------------------------------------ session (role) state
-const KEYS = { role: 'bluenova_role', name: 'bluenova_actor_name', token: 'bluenova_session' };
+// token = the sign-in token (Authorization: Bearer). A quick role switch replaces it with a limited one.
+const KEYS = { role: 'bluenova_role', name: 'bluenova_actor_name', token: 'bluenova_auth' };
 
 export const session = {
   get role() { return localStorage.getItem(KEYS.role) || 'owner'; },
@@ -21,18 +22,8 @@ export const session = {
   }
 };
 
-function defaultName(role) {
-  return role === 'owner' ? 'Owner' : role === 'ca' ? 'CA / Auditor' : 'Salesman';
-}
-
 function authHeaders() {
-  const role = session.role;
-  const headers = {
-    'x-user-role': role,
-    'x-user-name': session.name || defaultName(role)
-  };
-  if (session.token) headers['x-session'] = session.token;
-  return headers;
+  return session.token ? { Authorization: `Bearer ${session.token}` } : {};
 }
 
 async function fetchJson(url, options = {}) {
@@ -53,6 +44,9 @@ async function fetchJson(url, options = {}) {
     data = null;
   }
   if (!res.ok) {
+    if (res.status === 401 && data?.code === 'AUTH_REQUIRED' && !url.startsWith('/auth/')) {
+      window.dispatchEvent(new Event('bluenova:signed-out'));
+    }
     // A 404 that is not JSON means the server running is an older BlueNova version without this feature
     const outdated = res.status === 404 && !data;
     const err = new Error(outdated
@@ -94,6 +88,23 @@ const put = (url, data) => fetchJson(url, { method: 'PUT', body: JSON.stringify(
 const del = (url) => fetchJson(url, { method: 'DELETE' });
 
 export const api = {
+  // Accounts
+  authConfig: () => fetchJson('/auth/config'),
+  signup: (data) => post('/auth/signup', data),
+  login: (data) => post('/auth/login', data),
+  me: () => fetchJson('/auth/me'),
+  changePassword: (data) => post('/auth/change-password', data),
+  logoutAll: () => post('/auth/logout-all'),
+  forgotPassword: (email) => post('/auth/forgot', { email }),
+  resetPassword: (token, password) => post('/auth/reset', { token, password }),
+  getTeam: () => fetchJson('/team'),
+  addTeamMember: (data) => post('/team', data),
+  updateTeamMember: (id, data) => put(`/team/${id}`, data),
+  setTeamPassword: (id, password) => post(`/team/${id}/password`, { password }),
+  removeTeamMember: (id) => del(`/team/${id}`),
+  getBusinesses: () => fetchJson('/admin/businesses'),
+  setBusinessStatus: (id, status) => post(`/admin/businesses/${id}/status`, { status }),
+
   // Stores
   getStores: () => fetchJson('/stores'),
   getStore: (id) => fetchJson(`/stores/${id}`),
