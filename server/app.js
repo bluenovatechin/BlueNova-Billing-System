@@ -1,4 +1,5 @@
 const express = require('express');
+const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 
@@ -23,6 +24,14 @@ const { attachActor } = require('./middleware/rbac');
 
 const app = express();
 app.disable('x-powered-by');
+
+// Allow Vercel / cross-origin frontend when CORS_ORIGIN is set (or allow all in cloud deployment)
+const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({
+  origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-name', 'x-session-token'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+}));
 
 // Backup restore files can be large; every other request is limited to 20 MB.
 app.use('/api/system/backup/restore', express.json({ limit: '300mb' }));

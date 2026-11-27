@@ -1,4 +1,5 @@
-const API_BASE = '/api';
+const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE = `${API_ORIGIN}/api`;
 
 // ------------------------------------------------------------ session (role) state
 const KEYS = { role: 'bluenova_role', name: 'bluenova_actor_name', token: 'bluenova_session' };

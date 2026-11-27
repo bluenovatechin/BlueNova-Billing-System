@@ -6,7 +6,7 @@ const { scheduleDailyBackups, BACKUP_DIR } = require('./services/backupService')
 const PORT = Number(process.env.PORT || 5000);
 // 127.0.0.1 = only this PC can open the app. Set HOST=0.0.0.0 in .env to allow other
 // billing counters on the shop's local network (then also set Owner/CA PINs).
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/store_billing_tally';
 
 async function start() {
