@@ -268,7 +268,7 @@ export default function App() {
 
   // ---------------------------------------------------------------- render
   if (loading) {
-    return <div className="setup-wrap muted">{t('Loading BlueNova Billing…')}</div>;
+    return <div className="setup-wrap muted loading-brand"><img src="/logo-mark.png" alt="" />{t('Loading BlueNova Billing…')}</div>;
   }
   if (suspended) {
     return (

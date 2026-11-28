@@ -5,10 +5,13 @@
  */
 export function startTableLabels() {
   const apply = () => {
-    document.querySelectorAll('table.ms-table').forEach(table => {
+    // List tables → read-only cards; line-entry tables (bill-table: purchase, bill, returns) → one card
+    // per line with every field on its own labelled row, so nothing is hidden off the side of a phone
+    document.querySelectorAll('table.ms-table, table.bill-table').forEach(table => {
       if (table.closest('.print-area, .print-sheet')) return;
-      const heads = [...table.querySelectorAll(':scope > thead th')].map(th => th.textContent.trim());
-      if (!table.classList.contains('cardify')) table.classList.add('cardify');
+      const heads = [...table.querySelectorAll(':scope > thead th')].map(th => th.textContent.trim().replace(/\s*\(.*\)\s*$/, ''));
+      const cls = table.classList.contains('bill-table') ? 'cardify-edit' : 'cardify';
+      if (!table.classList.contains(cls)) table.classList.add(cls);
       table.querySelectorAll(':scope > tbody > tr').forEach(tr => {
         let col = 0;
         for (const td of tr.children) {

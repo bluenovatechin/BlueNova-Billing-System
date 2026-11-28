@@ -51,7 +51,7 @@ export function AuthScreen({ onSignedIn, resetToken }) {
     <div className="auth-wrap">
       <form className="auth-card box-card" onSubmit={submit}>
         <div className="box-card-body">
-          <div className="auth-brand">BlueNova <span>Billing</span></div>
+          <div className="auth-brand"><img src="/logo-mark.png" alt="" className="auth-logo" />BlueNova <span>Billing</span></div>
           <h1 className="page-title" style={{ marginBottom: 4 }}>{title}</h1>
           <p className="page-subtitle">
             {mode === 'signup' ? t('Free 14-day trial. Your business data is private: no other business can see it.')

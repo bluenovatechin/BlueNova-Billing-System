@@ -69,7 +69,7 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
         <div className="sidebar-brand">
           {store?.logoUrl
             ? <StoreImg src={store.logoUrl} alt="" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }} />
-            : <Sparkles size={20} style={{ color: 'var(--primary)' }} />}
+            : <img src="/logo-mark.png" alt="BlueNova" style={{ width: 28, height: 28, objectFit: 'contain' }} />}
           {!collapsed && <span>{store?.appName || 'BlueNova'}</span>}
         </div>
         <button className="sidebar-toggle-btn desktop-only" onClick={() => setCollapsed(!collapsed)} title={collapsed ? t('Expand') : t('Collapse')}>

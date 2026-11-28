@@ -28,6 +28,9 @@ Each store gets its own copy of BlueNova and its own local database. No internet
 
 To start BlueNova automatically, put a shortcut to `Start-BlueNova.bat` in the Startup folder: press `Win + R`, type `shell:startup`, and press Enter.
 
+**Desktop icon:** double-click `Create-Desktop-Shortcut.bat` once — a "BlueNova Billing" shortcut with the BlueNova logo appears on the desktop.
+You can also open BlueNova in Chrome or Edge and choose **Install app** (⊕ in the address bar): it then opens in its own window with the BlueNova icon in the Start menu and taskbar.
+
 ## 3. Daily use
 
 - Keep the black **BlueNova server window** open while billing. Close it at the end of the day.

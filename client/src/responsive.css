@@ -9,7 +9,12 @@
 .auth-wrap { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 1rem; background: var(--bg-app); }
 .auth-card { width: 100%; max-width: 420px; margin: 0; }
 .auth-card .box-card-body { padding: 1.5rem; }
-.auth-brand { font-weight: 800; font-size: 1.35rem; color: var(--primary); margin-bottom: 0.9rem; letter-spacing: -0.01em; }
+.auth-brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 800; font-size: 1.35rem; color: var(--primary); margin-bottom: 0.9rem; letter-spacing: -0.01em; }
+.auth-logo { width: 40px; height: 40px; object-fit: contain; }
+.auth-brand span { margin-left: -0.3rem; }
+.loading-brand { flex-direction: column; gap: 0.75rem; }
+.loading-brand img { width: 64px; height: 64px; animation: bn-pulse 1.4s ease-in-out infinite; }
+@keyframes bn-pulse { 50% { opacity: 0.55; transform: scale(0.96); } }
 .auth-brand span { color: var(--text-secondary); font-weight: 600; }
 .auth-submit { width: 100%; justify-content: center; min-height: 46px; margin-top: 0.4rem; font-size: 1rem; }
 .auth-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; font-size: 0.9rem; }
@@ -163,4 +168,56 @@
   .ms-modal, .modal-content { height: 100dvh !important; max-height: 100dvh !important; overflow: hidden !important; }
   .ms-modal-body { min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .modal-content > div:last-child { flex: 1; min-height: 0; }
+}
+
+/* ---------------------------------------------------------------- phone: line-entry tables as cards
+   Purchase bill lines, bill items, return lines, item batches: every field on its own row,
+   full width, with its column name as the label. No sideways scrolling needed. */
+@media screen and (max-width: 640px) {
+  .bill-table.cardify-edit { min-width: 0 !important; width: 100% !important; border: 0 !important; }
+  .bill-table.cardify-edit thead { display: none; }
+  .bill-table.cardify-edit tbody, .bill-table.cardify-edit tr { display: block; width: 100%; }
+  .bill-table.cardify-edit tr {
+    position: relative; margin-bottom: 0.7rem; padding: 0.55rem 0.7rem 0.4rem;
+    border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+  .bill-table.cardify-edit td {
+    display: grid; grid-template-columns: minmax(84px, 36%) 1fr; align-items: center; gap: 0.5rem;
+    width: 100% !important; min-width: 0 !important; max-width: none !important;
+    padding: 0.28rem 0 !important; border: 0 !important; text-align: left !important; white-space: normal;
+  }
+  .bill-table.cardify-edit td::before { content: attr(data-label); font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); }
+  .bill-table.cardify-edit td > * { min-width: 0; }
+  .bill-table.cardify-edit td .form-input,
+  .bill-table.cardify-edit td input,
+  .bill-table.cardify-edit td select { width: 100% !important; max-width: none !important; min-width: 0 !important; font-size: 16px; }
+  /* the item (first field) gets the full card width with its label on top */
+  .bill-table.cardify-edit td:first-child, .bill-table.cardify-edit td.row-no + td { display: block; padding-right: 2.2rem !important; }
+  .bill-table.cardify-edit td:first-child::before, .bill-table.cardify-edit td.row-no + td::before { display: block; margin-bottom: 0.2rem; }
+  .bill-table.cardify-edit td.row-no { display: none; }
+  /* cells without a column name: the remove button sits in the card's top-right corner */
+  .bill-table.cardify-edit td[data-label=""] { display: block; }
+  .bill-table.cardify-edit td[data-label=""]::before { content: none; }
+  .bill-table.cardify-edit td:last-child[data-label=""] { position: absolute; top: 0.35rem; right: 0.35rem; width: auto !important; padding: 0 !important; }
+  .bill-table.cardify-edit td[colspan] { display: block; }
+  .bill-table.cardify-edit td.right { justify-items: start; }
+  .bill-table.cardify-edit tfoot { display: block; }
+  .bill-table.cardify-edit tfoot tr { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; }
+  .bill-table.cardify-edit tfoot td { display: block; width: auto !important; }
+  .bill-table.cardify-edit tfoot td::before { content: none; }
+  .pos-items-scroll, .bill-table-wrap, .table-responsive:has(> .bill-table) { overflow-x: visible !important; }
+
+  /* any input with a fixed inline width in a form or toolbar may never be wider than the screen */
+  .app-main input, .app-main select, .app-main textarea, .ms-modal input, .ms-modal select, .ms-modal textarea { max-width: 100%; }
+  .toolbar-group { flex-wrap: wrap; }
+  .toolbar-group > * { max-width: 100%; }
+  .toolbar-group > .form-input[style*="width"] { flex: 1 1 140px; }
+}
+
+/* date range (quick dates + From / To) wraps on narrow screens instead of running off the side */
+@media screen and (max-width: 900px) {
+  .date-range { flex-wrap: wrap; width: 100%; row-gap: 0.4rem; }
+  .date-range .date-preset { flex: 1 1 100%; width: 100% !important; }
+  .date-range .form-input[type="date"] { flex: 1 1 120px; width: auto !important; min-width: 0; }
 }
