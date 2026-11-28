@@ -3,7 +3,7 @@ import { FileSpreadsheet, ShieldAlert, TrendingUp, ShoppingCart, Download, Info 
 import { api } from '../api';
 import { useT } from '../prefs';
 import { inr, fmtDate, monthRange, financialYearRange, downloadCsv } from '../utils/format';
-import { DateRange, Empty, toast } from './ui';
+import { DateRange, Empty, toast, HelpLink } from './ui';
 
 const taxSum = (t) => (t?.cgst || 0) + (t?.sgst || 0) + (t?.igst || 0);
 
@@ -121,7 +121,7 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
             </div>
             <div className="box-card">
               <div className="box-card-header">
-                <div className="box-card-title">{t('HSN summary (GSTR-1 Table 12)')}</div>
+                <div className="box-card-title">{t('HSN summary (GSTR-1 Table 12)')} <HelpLink guide="ca">{t('What to send to your CA')}</HelpLink></div>
                 <div className="toolbar-group">
                   <button className="btn-action btn-light btn-sm" onClick={() => exportGst('hsn')}><Download size={13} /> {t('HSN CSV')}</button>
                   <button className="btn-action btn-light btn-sm" onClick={() => exportGst('b2b')}><Download size={13} /> {t('B2B CSV')}</button>

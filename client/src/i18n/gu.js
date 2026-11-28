@@ -1208,6 +1208,15 @@ const gu = {
   "Kept apart, never sold — not in closing": "અલગ રાખેલો, ક્યારેય વેચાતો નથી — બંધ સ્ટોકમાં નથી",
   "Expired or broken goods returned by buyers, kept apart until they go back to the company or are written off. Not part of closing stock.": "ખરીદદારોએ પરત કરેલો એક્સપાયર કે તૂટેલો માલ, કંપનીને પાછો જાય કે નાશ થાય ત્યાં સુધી અલગ રાખેલો. બંધ સ્ટોકનો ભાગ નથી.",
   "Expiry / damaged": "એક્સપાયરી / નુકસાન",
+  "Help & Guides": "મદદ અને માર્ગદર્શન",
+  "Simple step-by-step help: which file to download, what to give your CA, and how bills go into Tally.": "સરળ પગલાવાર મદદ: કઈ ફાઇલ ડાઉનલોડ કરવી, CA ને શું આપવું, અને બિલ Tally માં કેવી રીતે જાય.",
+  "Print this guide": "આ માર્ગદર્શન છાપો",
+  "Search help (e.g. Tally, CA, Excel)": "મદદ શોધો (દા.ત. Tally, CA, Excel)",
+  "Which file should I download?": "કઈ ફાઇલ ડાઉનલોડ કરવી?",
+  "What to send to your CA": "CA ને શું મોકલવું",
+  "TallyPrime company & ledger names": "TallyPrime કંપની અને લેજરના નામ",
+  "How to connect Tally (step by step)": "Tally કેવી રીતે જોડવું (પગલાવાર)",
+  "Step-by-step guide": "પગલાવાર માર્ગદર્શન",
 };
 
 export default gu;

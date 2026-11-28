@@ -5,7 +5,7 @@ import { api, session } from '../api';
 import { useT } from '../prefs';
 import { BUSINESS_TYPES, STATES, stateByName, getProfile } from '../utils/industry';
 import { fmtDateTime } from '../utils/format';
-import { Field, Empty, toast, PasswordInput, CopyButton } from './ui';
+import { Field, Empty, toast, PasswordInput, CopyButton, HelpLink } from './ui';
 import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
 import { MENU } from './Sidebar';
 import { TeamCard } from './AccountScreens';
@@ -789,7 +789,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
         <div>
           <TallyFileCard store={store} />
           <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title">TallyPrime company & ledger names</div></div>
+            <div className="box-card-header"><div className="box-card-title">{t('TallyPrime company & ledger names')}</div><HelpLink guide="tally-auto">{t('How to connect Tally (step by step)')}</HelpLink></div>
             <div className="box-card-body">
               <div className="form-grid g2">
                 <Field label={t('Company name exactly as in Tally')} hint={t('The agent only posts when this company is open in Tally')}>
@@ -874,7 +874,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
       {tab === 'Backup & Audit Log' && (
         <div>
           <div className="box-card">
-            <div className="box-card-header"><div className="box-card-title"><HardDrive size={15} style={{ verticalAlign: 'middle' }} /> {t('Backups')}</div></div>
+            <div className="box-card-header"><div className="box-card-title"><HardDrive size={15} style={{ verticalAlign: 'middle' }} /> {t('Backups')}</div><HelpLink guide="backup" /></div>
             <div className="box-card-body">
               {backups.mode === 'db' ? (
                 <div className="notice" style={{ display: 'block' }}>
@@ -950,7 +950,7 @@ function TallyFileCard({ store }) {
   const get = (part) => api.downloadTallyFile(part, store._id, range, kinds.join(',')).catch(err => toast.error(err.message));
   return (
     <div className="box-card">
-      <div className="box-card-header"><div className="box-card-title"><Download size={15} style={{ verticalAlign: 'middle' }} /> {t('Send to Tally by file')}</div></div>
+      <div className="box-card-header"><div className="box-card-title"><Download size={15} style={{ verticalAlign: 'middle' }} /> {t('Send to Tally by file')}</div><HelpLink guide="tally-file" /></div>
       <div className="box-card-body">
         <p className="small muted" style={{ marginTop: 0 }}>{t('Use this when the Tally agent is not running, or your CA uses Tally on another computer. If the agent already sends everything, you do not need this.')}</p>
         <RangePicker from={range.from} to={range.to} onChange={setRange} />

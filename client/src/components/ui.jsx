@@ -298,6 +298,22 @@ export function PasswordInput({ value, onChange, className = 'form-input', style
   );
 }
 
+// ------------------------------------------------------------------ help links
+/** Opens Help & Guides at one guide (App listens for this). */
+export function openHelp(guideId) {
+  window.dispatchEvent(new CustomEvent('bluenova:open-help', { detail: guideId }));
+}
+
+/** Small "How does this work?" link that opens a guide. */
+export function HelpLink({ guide, children }) {
+  const t = useT();
+  return (
+    <button type="button" className="link-btn help-link no-print" onClick={() => openHelp(guide)}>
+      <span aria-hidden="true">?</span> {children || t('Step-by-step guide')}
+    </button>
+  );
+}
+
 // ------------------------------------------------------------------ copy to clipboard
 export function CopyButton({ text, title = 'Copy', size = 13 }) {
   const t = useT();

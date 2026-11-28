@@ -2,7 +2,7 @@ import React from 'react';
 import StoreImg from './StoreImg';
 import {
   Sparkles, LayoutDashboard, FilePlus2, FileText, Package, TableProperties, Users, Settings,
-  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2, Menu, X, ShieldCheck } from 'lucide-react';
+  ChevronLeft, ChevronRight, ShoppingBag, RotateCcw, Wallet, BarChart3, Truck, CalendarX2, Menu, X, ShieldCheck, BookOpen } from 'lucide-react';
 import { useT } from '../prefs';
 
 // Single source of truth for screens, groups, keyboard shortcuts and who may open them
@@ -20,7 +20,8 @@ export const MENU = [
   { id: 'stock-register', label: 'Stock Register', icon: TableProperties, group: 'Stock', key: 'S', roles: ['owner', 'salesperson', 'ca'] },
   { id: 'payments-expenses', label: 'Payments & Udhaar', icon: Wallet, group: 'Accounts', key: 'Y', roles: ['owner', 'ca'] },
   { id: 'reports-gst', label: 'Reports & GST', icon: BarChart3, group: 'Accounts', key: 'R', roles: ['owner', 'ca'] },
-  { id: 'settings-backup', label: 'Settings & Backup', icon: Settings, group: 'System', key: 'G', roles: ['owner', 'ca'] }
+  { id: 'settings-backup', label: 'Settings & Backup', icon: Settings, group: 'System', key: 'G', roles: ['owner', 'ca'] },
+  { id: 'help', label: 'Help & Guides', icon: BookOpen, group: 'System', key: 'L', roles: ['owner', 'salesperson', 'ca'] }
 ];
 
 /** Screens this role may open in this kind of store (some exist only for e.g. expiry-tracked stock). */

@@ -17,6 +17,7 @@ import SuppliersScreen from './components/SuppliersScreen';
 import { AuthScreen, ChangePasswordModal, AdminModal, clearResetFromUrl } from './components/AccountScreens';
 import ExpiryStockScreen from './components/ExpiryStockScreen';
 import PlatformAdminScreen from './components/PlatformAdminScreen';
+import HelpScreen from './components/HelpScreen';
 import { preloadStoreImages } from './components/StoreImg';
 import InvoicePrintModal from './components/InvoicePrintModal';
 import { ToastHost, Modal, toast } from './components/ui';
@@ -62,6 +63,7 @@ export default function App() {
     return true;
   }, [t]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [helpGuide, setHelpGuide] = useState(null);
   const [jump, setJump] = useState(null); // { tab, q, n } → that screen fills its search box
   const [showKeys, setShowKeys] = useState(false);
   const [userRole, setUserRole] = useState(session.role);
@@ -130,6 +132,12 @@ export default function App() {
     return () => { window.removeEventListener('bluenova:signed-out', onOut); window.removeEventListener('bluenova:suspended', onSuspended); };
   }, []);
   const [suspended, setSuspended] = useState(false);
+  // "Step-by-step guide" links anywhere open Help & Guides at that guide
+  useEffect(() => {
+    const onHelp = (e) => { setHelpGuide({ id: e.detail || null, n: Date.now() }); setMobileNav(false); setActiveTab('help'); window.scrollTo(0, 0); };
+    window.addEventListener('bluenova:open-help', onHelp);
+    return () => window.removeEventListener('bluenova:open-help', onHelp);
+  }, [setActiveTab]);
 
   useEffect(() => {
     (async () => {
@@ -441,6 +449,7 @@ export default function App() {
           )}
 
           {activeTab === 'platform-admin' && me?.superAdmin && <PlatformAdminScreen />}
+          {activeTab === 'help' && <HelpScreen key={helpGuide?.n || 0} userRole={userRole} initialGuide={helpGuide?.id} />}
           {activeTab === 'settings-backup' && (
             <SettingsAndBackupScreen
               {...common}

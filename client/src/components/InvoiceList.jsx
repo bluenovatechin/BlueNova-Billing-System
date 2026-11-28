@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
 import { inr, fmtDate, monthRange, downloadCsv } from '../utils/format';
-import { Modal, Empty, TallyBadge, PayBadge, DateRange, toast, undoable, CopyButton } from './ui';
+import { Modal, Empty, TallyBadge, PayBadge, DateRange, toast, undoable, CopyButton, HelpLink } from './ui';
 
 export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoice, onEditInvoice, onChanged }) {
   const t = useT();
@@ -78,7 +78,7 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
       <div className="toolbar">
         <div>
           <h1 className="page-title">{t('Invoices History')}</h1>
-          <p className="page-subtitle">{t('Reprint, edit or cancel bills and watch Tally sync')}</p>
+          <p className="page-subtitle">{t('Reprint, edit or cancel bills and watch Tally sync')} · <HelpLink guide="files">{t('Which file should I download?')}</HelpLink></p>
         </div>
         <div className="toolbar-group">
           {canTally && (
