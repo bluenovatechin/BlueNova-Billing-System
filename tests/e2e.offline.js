@@ -945,6 +945,48 @@ describe('Offline store end-to-end flow', () => {
     }
   });
 
+  test('Sales / Purchase Tax Register Excel: heading, one row per bill, totals match, cancelled kept, notes and rate sheets', async () => {
+    if (!up) return;
+    const ExcelJS = require('exceljs');
+    const sid = ctx.store._id;
+    const bin = (r) => r.buffer(true).parse((res, cb) => { const d = []; res.on('data', c => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
+    const sres = await bin(api().get(`/api/reports/register/sales.xlsx?storeId=${sid}`));
+    expect(sres.status).toBe(200);
+    expect(sres.headers['content-type']).toMatch(/spreadsheetml/);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(sres.body);
+    expect(wb.worksheets.map(w => w.name)).toEqual(['Sales register', 'Credit notes', 'GST rate-wise']);
+    const ws = wb.getWorksheet('Sales register');
+    const store = (await api().get(`/api/stores/${sid}`)).body;
+    expect(ws.getCell('A1').value).toBe(store.name.toUpperCase());
+    expect(String(ws.getCell('A4').value)).toBe('Sales Tax register Datewise');
+    expect(ws.getRow(6).values.slice(1, 15)).toEqual(['Sr', 'Bill No', 'Bill Date', 'Party Name', 'GST Tin', 'Gross', 'Disc', 'BaseAmt', 'Taxable', 'CGST', 'SGST', 'IGST', 'Roff', 'Amount']);
+    const invs = (await api().get(`/api/invoices?storeId=${sid}`)).body;
+    let r = 7; let amt = 0; let cancelled = 0;
+    while (ws.getCell(r, 1).value !== 'TOTAL') {
+      if (String(ws.getCell(r, 4).value).startsWith('CANCELLED')) cancelled++;
+      amt += Number(ws.getCell(r, 14).value || 0);
+      r++;
+    }
+    expect(r - 7).toBe(invs.length);                                       // every bill, cancelled ones too
+    expect(cancelled).toBe(invs.filter(i => i.isCancelled).length);
+    const live = invs.filter(i => !i.isCancelled).reduce((s, i) => s + i.totals.grandTotal, 0);
+    expect(Math.abs(amt - live) < 0.05).toBe(true);
+    expect(Math.abs(Number(ws.getCell(r, 14).value) - live) < 0.05).toBe(true);  // TOTAL row
+    // purchase register
+    const pres = await bin(api().get(`/api/reports/register/purchase.xlsx?storeId=${sid}`));
+    expect(pres.status).toBe(200);
+    const pwb = new ExcelJS.Workbook();
+    await pwb.xlsx.load(pres.body);
+    expect(pwb.worksheets.map(w => w.name)).toEqual(['Purchase register', 'Debit notes', 'GST rate-wise']);
+    expect(String(pwb.getWorksheet('Purchase register').getCell('A4').value)).toBe('Purchase Tax register Datewise');
+    // salesman cannot download registers; another business gets nothing of ours
+    const S = signedIn((await request(app).post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    expect((await S().get(`/api/reports/register/sales.xlsx?storeId=${sid}`)).status).toBe(403);
+    const other = signedIn((await request(app).post('/api/auth/login').send({ email: 'other@shop.in', password: 'secret456' })).body.token);
+    expect((await other().get(`/api/reports/register/sales.xlsx?storeId=${sid}`)).status).toBe(404);
+  });
+
   test('platform admin: sees every business, suspends one (its people are locked out), creates a business', async () => {
     if (!up) return;
     const raw = () => request(app);

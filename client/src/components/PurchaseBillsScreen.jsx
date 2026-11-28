@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { setDirty } from '../utils/uxState';
-import { Plus, Trash2, Save, ShoppingBag, X, Edit2, Ban, ChevronDown, ChevronRight, Wallet, Printer } from 'lucide-react';
+import { Plus, Trash2, Save, ShoppingBag, X, Edit2, Ban, ChevronDown, ChevronRight, Wallet, Printer, FileSpreadsheet } from 'lucide-react';
 import DocPrintModal from './DocPrint';
 import { api } from '../api';
 import { GST_RATES, STATES, variantLabelOf } from '../utils/industry';
@@ -206,7 +206,15 @@ export default function PurchaseBillsScreen({ store, profile, userRole, products
           <h1 className="page-title">{t('Purchase Bills & Stock Inward')}</h1>
           <p className="page-subtitle">{t('Enter supplier bills: stock and batches are added, input GST (ITC) is recorded and the Purchase voucher is queued for Tally')}</p>
         </div>
-        {isOwner && !showForm && <button className="btn-action btn-blue" onClick={openNew}><Plus size={15} /> {t('New Purchase Bill')}</button>}
+        <div className="toolbar-group">
+          {!showForm && (
+            <button className="btn-action btn-light" title={t('Purchase Tax Register (Datewise) with input GST (ITC) for the dates shown')}
+              onClick={() => api.downloadRegister('purchase', store._id, range).catch(err => toast.error(err.message))}>
+              <FileSpreadsheet size={14} /> {t('Purchase register (Excel)')}
+            </button>
+          )}
+          {isOwner && !showForm && <button className="btn-action btn-blue" onClick={openNew}><Plus size={15} /> {t('New Purchase Bill')}</button>}
+        </div>
       </div>
 
       <div className="kpi-grid" style={{ marginBottom: '1.25rem' }}>

@@ -208,6 +208,7 @@ export const api = {
   updateInvoice: (id, data) => put(`/invoices/${id}`, data),
   cancelInvoice: (id, reason, moneyAction) => post(`/invoices/${id}/cancel`, { reason, moneyAction }),
   retryInvoice: (id) => post(`/invoices/${id}/retry`),
+  downloadRegister: (kind, storeId, range = {}) => download(`/reports/register/${kind}.xlsx?${qs({ storeId, ...range })}`, `${kind}-register.xlsx`),
   downloadInvoiceXml: (id, invoiceNo) => download(`/invoices/${id}/tally-xml`, `tally-${invoiceNo}.xml`),
   downloadBulkXml: (storeId, query = {}) => download(`/invoices/tally-xml?${qs({ storeId, ...query })}`, 'tally-invoices.xml'),
 

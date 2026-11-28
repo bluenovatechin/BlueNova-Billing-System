@@ -449,4 +449,17 @@ router.get('/expiry', OWNER_CA, handle(async (req, res) => {
   });
 }));
 
+// GET Sales / Purchase Tax Register (Datewise) as a print-ready Excel file — like the register CAs know
+const { salesRegister, purchaseRegister } = require('../services/registerExport');
+router.get('/register/:kind.xlsx', OWNER_CA, handle(async (req, res) => {
+  const { storeId, from, to } = req.query;
+  if (!storeId) throw httpError(400, 'storeId is required');
+  const make = req.params.kind === 'sales' ? salesRegister : req.params.kind === 'purchase' ? purchaseRegister : null;
+  if (!make) throw httpError(404, 'Unknown register');
+  const { wb, name } = await make({ storeId, from, to });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.end(Buffer.from(await wb.xlsx.writeBuffer()));
+}));
+
 module.exports = router;

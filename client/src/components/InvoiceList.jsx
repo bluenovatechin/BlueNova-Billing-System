@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Download, Printer, FileDown, Edit2, Ban } from 'lucide-react';
+import { RefreshCw, Download, Printer, FileDown, Edit2, Ban, FileSpreadsheet } from 'lucide-react';
 import { api } from '../api';
 import { useT } from '../prefs';
 import { useTable } from './useTable';
@@ -81,7 +81,13 @@ export default function InvoiceList({ store, userRole, dataVersion, onPrintInvoi
           <p className="page-subtitle">{t('Reprint, edit or cancel bills and watch Tally sync')}</p>
         </div>
         <div className="toolbar-group">
-          <button className="btn-action btn-light" onClick={exportCsv} disabled={!invoices.length}><Download size={14} /> {t('Sales register CSV')}</button>
+          {canTally && (
+            <button className="btn-action btn-light" title={t('Sales Tax Register (Datewise) for the dates shown — ready to print or give to your CA')}
+              onClick={() => api.downloadRegister('sales', store._id, range).catch(err => toast.error(err.message))}>
+              <FileSpreadsheet size={14} /> {t('Sales register (Excel)')}
+            </button>
+          )}
+          <button className="btn-action btn-light" onClick={exportCsv} disabled={!invoices.length}><Download size={14} /> CSV</button>
           {canTally && (
             <button className="btn-action btn-light" disabled={!live.length} onClick={() => api.downloadBulkXml(store._id, { ...range, status: ['pending', 'synced', 'failed'].includes(status) ? status : undefined }).catch(err => toast.error(err.message))}>
               <FileDown size={14} /> {t('Tally XML (all shown)')}

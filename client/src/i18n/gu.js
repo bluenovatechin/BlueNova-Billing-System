@@ -1176,6 +1176,10 @@ const gu = {
   "in the online database (last {n} days kept).": "ઓનલાઇન ડેટાબેઝમાં (છેલ્લા {n} દિવસ રાખાય છે).",
   "Also download a backup file once a week and keep it on your PC or Google Drive.": "અઠવાડિયે એક વાર બેકઅપ ફાઇલ ડાઉનલોડ કરી તમારા PC કે Google Drive પર પણ રાખો.",
   "Download": "ડાઉનલોડ",
+  "Sales register (Excel)": "વેચાણ રજિસ્ટર (Excel)",
+  "Purchase register (Excel)": "ખરીદી રજિસ્ટર (Excel)",
+  "Sales Tax Register (Datewise) for the dates shown — ready to print or give to your CA": "બતાવેલી તારીખોનું સેલ્સ ટેક્સ રજિસ્ટર (તારીખવાર) — છાપવા કે CA ને આપવા તૈયાર",
+  "Purchase Tax Register (Datewise) with input GST (ITC) for the dates shown": "બતાવેલી તારીખોનું પરચેઝ ટેક્સ રજિસ્ટર (તારીખવાર), ઇનપુટ GST (ITC) સાથે",
 };
 
 export default gu;
