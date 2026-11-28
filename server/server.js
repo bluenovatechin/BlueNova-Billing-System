@@ -24,6 +24,8 @@ async function start() {
 
   // Make sure unique indexes exist (invoice numbers etc.)
   await Promise.all(Object.values(mongoose.models).map(m => m.createIndexes().catch(e => console.warn(`Index sync ${m.modelName}: ${e.message}`))));
+  // One-time: real cost per unit (free goods / scheme) for stock bought before it was recorded
+  await require('./services/costBackfill').backfillNetCost().catch(e => console.warn('Net cost backfill:', e.message));
 
   const server = app.listen(PORT, HOST, () => {
     console.log(`BlueNova Billing running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);

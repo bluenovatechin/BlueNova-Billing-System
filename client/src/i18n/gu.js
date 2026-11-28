@@ -1192,6 +1192,22 @@ const gu = {
   "Import → Masters → choose the Step 1 file (ledgers and stock items).": "Import → Masters → પગલું 1 ની ફાઇલ પસંદ કરો (લેજર અને સ્ટોક આઇટમ).",
   "Import → Transactions → choose the Step 2 file (bills, notes, receipts, payments).": "Import → Transactions → પગલું 2 ની ફાઇલ પસંદ કરો (બિલ, નોટ, રસીદ, ચુકવણી).",
   "Import each period only once; Tally shows an error for vouchers it already has.": "દરેક સમયગાળો ફક્ત એક વાર ઇમ્પોર્ટ કરો; જે વાઉચર પહેલેથી હોય તેના માટે Tally ભૂલ બતાવે છે.",
+  "After free goods and scheme / discount": "ફ્રી માલ અને સ્કીમ / ડિસ્કાઉન્ટ પછી",
+  "Net cost": "ચોખ્ખી પડતર",
+  "net": "ચોખ્ખી",
+  "{name} added as a customer": "{name} ગ્રાહક તરીકે ઉમેર્યા",
+  "{name} added as a supplier": "{name} સપ્લાયર તરીકે ઉમેર્યા",
+  "Pick the customer from the list (or add them as new)": "યાદીમાંથી ગ્રાહક પસંદ કરો (અથવા નવા ઉમેરો)",
+  "Pick the supplier from the list (or add them as new)": "યાદીમાંથી સપ્લાયર પસંદ કરો (અથવા નવા ઉમેરો)",
+  "Not in the list yet — pick from the list or add as new": "હજી યાદીમાં નથી — યાદીમાંથી પસંદ કરો અથવા નવું ઉમેરો",
+  "Pick from the list": "યાદીમાંથી પસંદ કરો",
+  "Add \"{name}\" as a new customer": "\"{name}\" ને નવા ગ્રાહક તરીકે ઉમેરો",
+  "Add \"{name}\" as a new supplier": "\"{name}\" ને નવા સપ્લાયર તરીકે ઉમેરો",
+  "qty": "જથ્થો",
+  "Value at cost": "પડતર કિંમતે મૂલ્ય",
+  "Kept apart, never sold — not in closing": "અલગ રાખેલો, ક્યારેય વેચાતો નથી — બંધ સ્ટોકમાં નથી",
+  "Expired or broken goods returned by buyers, kept apart until they go back to the company or are written off. Not part of closing stock.": "ખરીદદારોએ પરત કરેલો એક્સપાયર કે તૂટેલો માલ, કંપનીને પાછો જાય કે નાશ થાય ત્યાં સુધી અલગ રાખેલો. બંધ સ્ટોકનો ભાગ નથી.",
+  "Expiry / damaged": "એક્સપાયરી / નુકસાન",
 };
 
 export default gu;

@@ -214,8 +214,11 @@ async function savePurchase(body, actor, editId) {
       }
     }
 
+    // Real cost per unit: free goods and scheme / discount make every unit cheaper than the bill rate
+    const netCost = qty + free > 0 ? Math.round(((qty * rate - discount) / (qty + free)) * 10000) / 10000 : 0;
     job.move(product, qty + free, {
       type: existing ? 'Purchase Edited' : 'Purchase Inward',
+      netCost,
       batchNo: profile.features.batch ? (batchNo || '') : '',
       expiryDate,
       variantLabel: raw.variantLabel,
@@ -225,6 +228,7 @@ async function savePurchase(body, actor, editId) {
       note: `${existing ? 'Edit: ' : ''}Purchased from ${supplier.name}${free > 0 ? ` (+${free} free)` : ''}`
     });
     if (rate > 0) product.purchaseRate = rate;
+    if (netCost > 0) product.netCost = netCost;
     if (Number(raw.mrp) > 0) product.mrp = Number(raw.mrp);
     if (Number(raw.saleRate) > 0) product.price = Number(raw.saleRate);
     if (product.status === 'inactive') product.status = 'active';

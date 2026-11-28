@@ -87,6 +87,7 @@ function applyDamagedMovement(prod, delta, opts = {}) {
     if (!b.expiryDate && opts.expiryDate) b.expiryDate = opts.expiryDate;
     if (Number(opts.mrp) > 0) b.mrp = Number(opts.mrp);
     if (Number(opts.purchaseRate) > 0) b.purchaseRate = Number(opts.purchaseRate);
+    if (Number(opts.netCost) > 0) b.netCost = Number(opts.netCost);
     if (Number(opts.saleRate) > 0) b.saleRate = Number(opts.saleRate);
     allocations.push({ batchNo: name, expiryDate: b.expiryDate, qty });
   } else {
@@ -140,6 +141,7 @@ function applyMovement(prod, delta, opts = {}) {
     v.qty = r4(Number(v.qty || 0) + delta);
     if (!out) {
       if (Number(opts.purchaseRate) > 0) v.purchaseRate = Number(opts.purchaseRate);
+      if (Number(opts.netCost) > 0) v.netCost = Number(opts.netCost);
       if (Number(opts.mrp) > 0) v.mrp = Number(opts.mrp);
     }
     prod.variants = variants;
@@ -223,6 +225,7 @@ function applyMovement(prod, delta, opts = {}) {
         importDate: opts.importDate,
         mrp: opts.mrp,
         purchaseRate: opts.purchaseRate,
+        netCost: opts.netCost,
         saleRate: opts.saleRate,
         qtyDelta: Number(t.qty)
       }));

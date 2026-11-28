@@ -16,7 +16,10 @@ const productSchema = new mongoose.Schema({
   
   // Pricing
   mrp: { type: Number, default: 0, min: 0 }, // e.g. 90.00
-  purchaseRate: { type: Number, default: 0, min: 0 }, // e.g. 11.00
+  purchaseRate: { type: Number, default: 0, min: 0 }, // e.g. 11.00 — rate on the supplier bill
+  // Real cost of one unit: (qty x rate - scheme/discount) / (qty + free), before GST (ITC).
+  // Used for profit and stock value; the bill rate above stays for returns and purchase screens.
+  netCost: { type: Number, default: 0, min: 0 },
   price: { type: Number, required: true, min: 0 }, // Sale Rate (S. Rate) e.g. 25.00
   saleRate: { type: Number, min: 0 },
   gstRate: { type: Number, required: true, enum: GST_RATES, default: 5 },
@@ -37,6 +40,7 @@ const productSchema = new mongoose.Schema({
     importDate: { type: Date, default: Date.now },
     mrp: { type: Number, default: 0, min: 0 },
     purchaseRate: { type: Number, default: 0, min: 0 },
+    netCost: { type: Number, default: 0, min: 0 },
     saleRate: { type: Number, default: 0, min: 0 },
     qty: { type: Number, default: 0 }
   }],
@@ -49,6 +53,7 @@ const productSchema = new mongoose.Schema({
     expiryDate: { type: String, default: '', trim: true },
     mrp: { type: Number, default: 0, min: 0 },
     purchaseRate: { type: Number, default: 0, min: 0 },
+    netCost: { type: Number, default: 0, min: 0 },
     saleRate: { type: Number, default: 0, min: 0 },
     qty: { type: Number, default: 0 }
   }],
@@ -71,6 +76,7 @@ const productSchema = new mongoose.Schema({
     barcode: { type: String, default: '', trim: true },
     mrp: { type: Number, default: 0, min: 0 },
     purchaseRate: { type: Number, default: 0, min: 0 },
+    netCost: { type: Number, default: 0, min: 0 },
     saleRate: { type: Number, default: 0, min: 0 },
     qty: { type: Number, default: 0 }
   }]

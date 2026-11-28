@@ -1,4 +1,5 @@
 const express = require('express');
+const { unitCost, stockValue } = require('../utils/cost');
 const mongoose = require('mongoose');
 const router = express.Router();
 const { StockTransaction, Product } = require('../models');
@@ -61,7 +62,8 @@ async function periodSummary(storeId, from, to) {
       outward,
       closing,
       damaged: round2(p.damagedStock || 0), // expiry / breakage stock, not part of closing
-      value: round2(closing * Number(p.purchaseRate || 0))
+      // at real cost (net of free goods / scheme), batch-wise average for today's stock
+      value: round2(closing * (Number(p.currentStock) > 0 ? stockValue(p) / Number(p.currentStock) : unitCost(p)))
     };
   });
 

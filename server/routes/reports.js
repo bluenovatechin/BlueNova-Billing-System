@@ -4,6 +4,7 @@ const { Invoice, PurchaseBill, ReturnNote, Product, Customer, Supplier, VoucherE
 const { requireRole } = require('../middleware/rbac');
 const { handle, dateRangeFilter, round2, httpError } = require('../utils/http');
 const { parseExpirySortable } = require('../../shared/batchFefo');
+const { unitCost: costOf } = require('../utils/cost');
 
 const OWNER_CA = requireRole('owner', 'ca');
 // Inter-state B2C invoices above this value are reported invoice-wise (B2CL) in GSTR-1
@@ -267,17 +268,10 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
   const filter = baseFilter(req);
   const products = await Product.find({ storeId: filter.storeId });
   const prodMap = new Map(products.map(p => [p._id.toString(), p]));
+  // Real cost per unit (net of free goods and scheme/discount), falling back to the bill rate
   const unitCost = (line) => {
     const p = line.productId ? prodMap.get(line.productId.toString()) : null;
-    if (!p) return 0;
-    const batchNo = line.batchAllocations?.[0]?.batchNo || line.batchNo;
-    const batch = batchNo && (p.batches || []).find(b => b.batchNo === batchNo);
-    if (batch && Number(batch.purchaseRate) > 0) return Number(batch.purchaseRate);
-    if (line.variantLabel && p.variants?.length) {
-      const v = p.variants.find(x => [x.size, x.color].filter(Boolean).join(' / ').toLowerCase() === line.variantLabel.toLowerCase());
-      if (v && Number(v.purchaseRate) > 0) return Number(v.purchaseRate);
-    }
-    return Number(p.purchaseRate || 0);
+    return costOf(p, { batchNo: line.batchAllocations?.[0]?.batchNo || line.batchNo, variantLabel: line.variantLabel });
   };
 
   const [invoices, creditNotes, writeOffs, expenses] = await Promise.all([

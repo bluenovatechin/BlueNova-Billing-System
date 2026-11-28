@@ -129,6 +129,12 @@ async function createReturn(body, actor) {
     party = { name: partyDoc.name, gstin: partyDoc.gstin || '', state: partyDoc.state || store.state, walkIn: false };
   }
   if (partyDoc) partyType = isCredit ? 'customer' : 'supplier';
+  // A note without a bill must belong to a saved customer / supplier, so it always shows in their account
+  if (!invoice && !purchase && noteType !== 'expiry_writeoff' && !partyDoc) {
+    throw httpError(400, isCredit
+      ? 'Pick the customer from the list (or add them as a new customer) so the return is adjusted in their account'
+      : 'Pick the supplier from the list (or add them as a new supplier) so the return is adjusted in their account');
+  }
   if (noteType === 'expiry_writeoff') {
     party = { name: party.name || 'Internal Expiry / Breakage Write-Off', gstin: '', state: store.state, walkIn: true };
   }
@@ -222,6 +228,7 @@ async function createReturn(body, actor) {
         ...(isCredit && bucket === 'damaged' ? {
           mrp: saleBatch?.mrp || product.mrp,
           purchaseRate: saleBatch?.purchaseRate || product.purchaseRate,
+          netCost: saleBatch?.netCost || product.netCost,
           saleRate: saleBatch?.saleRate || product.price
         } : {}),
         note: `${reason} — ${party.name}${bucket === 'damaged' ? ' (expiry / breakage stock)' : ''}`

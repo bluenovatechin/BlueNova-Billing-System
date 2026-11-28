@@ -217,10 +217,12 @@ function sanitizeProductForRole(productObj, role) {
   if (role !== 'salesperson') return productObj;
   const copy = productObj.toObject ? productObj.toObject() : { ...productObj };
   delete copy.purchaseRate;
+  delete copy.netCost;
   if (Array.isArray(copy.batches)) {
     copy.batches = copy.batches.map(b => {
       const bc = { ...b };
       delete bc.purchaseRate;
+      delete bc.netCost;
       return bc;
     });
   }
@@ -228,6 +230,7 @@ function sanitizeProductForRole(productObj, role) {
     copy.damagedBatches = copy.damagedBatches.map(b => {
       const bc = { ...b };
       delete bc.purchaseRate;
+      delete bc.netCost;
       return bc;
     });
   }
@@ -235,6 +238,7 @@ function sanitizeProductForRole(productObj, role) {
     copy.variants = copy.variants.map(v => {
       const vc = { ...v };
       delete vc.purchaseRate;
+      delete vc.netCost;
       return vc;
     });
   }

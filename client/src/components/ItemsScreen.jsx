@@ -60,7 +60,8 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [products]);
 
-  const valuation = products.reduce((s, p) => s + Math.max(0, Number(p.currentStock || 0)) * Number((isOwner ? p.purchaseRate : 0) || p.price || 0), 0);
+  // Owner: at real cost (net of free goods / scheme), else bill rate; others: at sale price
+  const valuation = products.reduce((s, p) => s + Math.max(0, Number(p.currentStock || 0)) * Number((isOwner ? (p.netCost || p.purchaseRate) : 0) || p.price || 0), 0);
 
   const list = products.filter(p => {
     const s = search.trim().toLowerCase();
@@ -348,6 +349,7 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
                         <div className="muted">MRP {inr(p.mrp)}</div>
                         <div className="strong text-primary">{inr(p.price)}</div>
                         {isOwner && p.purchaseRate > 0 && <div className="muted">{t('Cost')} {inr(p.purchaseRate)}</div>}
+                        {isOwner && p.netCost > 0 && Math.abs(p.netCost - p.purchaseRate) > 0.004 && <div className="muted" title={t('After free goods and scheme / discount')}>{t('Net cost')} {inr(p.netCost)}</div>}
                       </td>
                       <td className="center nowrap">
                         {isOwner && p.status !== 'inactive' && (
@@ -377,7 +379,7 @@ export default function ItemsScreen({ store, profile, userRole, products, onRefr
                                       <td><span className={`ms-badge ${e.cls}`}>{e.text}</span></td>
                                       <td className="right strong">{fmtQty(b.qty)}</td>
                                       <td className="right">{inr(b.mrp)}</td>
-                                      {isOwner && <td className="right">{inr(b.purchaseRate)}</td>}
+                                      {isOwner && <td className="right">{inr(b.purchaseRate)}{b.netCost > 0 && Math.abs(b.netCost - b.purchaseRate) > 0.004 && <div className="small muted" title={t('After free goods and scheme / discount')}>{t('net')} {inr(b.netCost)}</div>}</td>}
                                       <td>{b.importDate ? new Date(b.importDate).toLocaleDateString('en-IN') : '—'}</td>
                                     </tr>
                                   );

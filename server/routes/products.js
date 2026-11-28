@@ -271,7 +271,7 @@ router.post('/:id/transfer', requireRole('owner'), handle(async (req, res) => {
       const b = (from === 'damaged' ? [src].filter(Boolean) : (doc.batches || [])).find(x => String(x.batchNo).toUpperCase() === String(a.batchNo || '').toUpperCase()) || src || {};
       job.move(doc, Number(a.qty), {
         type, bucket: to, batchNo: a.batchNo || batchNo, expiryDate: a.expiryDate || b.expiryDate || '',
-        mrp: a.mrp || b.mrp, purchaseRate: a.purchaseRate || b.purchaseRate, saleRate: a.saleRate || b.saleRate,
+        mrp: a.mrp || b.mrp, purchaseRate: a.purchaseRate || b.purchaseRate, netCost: a.netCost || b.netCost, saleRate: a.saleRate || b.saleRate,
         variantLabel: req.body.variantLabel, note: reason
       });
     }
@@ -298,7 +298,7 @@ router.post('/move-expired', requireRole('owner'), handle(async (req, res) => {
       let moved = 0;
       for (const b of (doc.batches || []).filter(x => Number(x.qty) > 0 && isExpired(x.expiryDate)).map(x => ({ ...(x.toObject ? x.toObject() : x) }))) {
         job.move(doc, -Number(b.qty), { type: 'Moved to Expiry Stock', batchNo: b.batchNo, exactBatch: true, note: `Expired ${b.expiryDate}` });
-        job.move(doc, Number(b.qty), { type: 'Moved to Expiry Stock', bucket: 'damaged', batchNo: b.batchNo, expiryDate: b.expiryDate, mrp: b.mrp, purchaseRate: b.purchaseRate || doc.purchaseRate, saleRate: b.saleRate, note: `Expired ${b.expiryDate}` });
+        job.move(doc, Number(b.qty), { type: 'Moved to Expiry Stock', bucket: 'damaged', batchNo: b.batchNo, expiryDate: b.expiryDate, mrp: b.mrp, purchaseRate: b.purchaseRate || doc.purchaseRate, netCost: b.netCost || doc.netCost, saleRate: b.saleRate, note: `Expired ${b.expiryDate}` });
         moved += Number(b.qty);
       }
       await job.commit();

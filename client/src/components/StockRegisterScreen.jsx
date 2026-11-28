@@ -16,6 +16,7 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
   const [type, setType] = useState('all');
   const [ledger, setLedger] = useState([]);
   const [summary, setSummary] = useState({ rows: [], totalOpening: 0, totalInward: 0, totalOutward: 0, totalClosing: 0, totalValue: 0 });
+  const totalDamaged = (summary.rows || []).reduce((sum, r) => sum + Number(r.damaged || 0), 0);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -40,8 +41,8 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
   const exportCsv = () => {
     if (tab === 'summary') {
       downloadCsv(`Stock-Summary-${range.from || 'all'}-to-${range.to || 'today'}.csv`,
-        [profile.itemSingular, 'Unit', 'Opening', 'Inward', 'Outward', 'Closing', ...(userRole !== 'salesperson' ? ['Value at cost'] : [])],
-        rows.map(r => [r.name, r.unit, r.opening, r.inward, r.outward, r.closing, ...(userRole !== 'salesperson' ? [r.value] : [])]));
+        [profile.itemSingular, 'Unit', 'Opening', 'Inward', 'Outward', 'Closing (saleable)', 'Expiry / damaged (kept apart)', ...(userRole !== 'salesperson' ? ['Value at cost'] : [])],
+        rows.map(r => [r.name, r.unit, r.opening, r.inward, r.outward, r.closing, r.damaged || 0, ...(userRole !== 'salesperson' ? [r.value] : [])]));
     } else {
       downloadCsv(`Stock-Ledger-${range.from || 'all'}-to-${range.to || 'today'}.csv`,
         ['Date', profile.itemSingular, 'Batch / Size', 'Type', 'Reference', 'Qty', 'Balance', 'Note', 'By'],
@@ -86,12 +87,14 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
           ['Opening', summary.totalOpening, 'var(--primary)'],
           ['Inward', summary.totalInward, 'var(--success)'],
           ['Outward', summary.totalOutward, 'var(--danger)'],
-          ['Closing', summary.totalClosing, 'var(--warning)']
+          ['Closing', summary.totalClosing, 'var(--warning)'],
+          ...(totalDamaged > 0 ? [['Expiry / damaged', totalDamaged, '#b45309']] : [])
         ].map(([label, v, color]) => (
           <div key={label} className="box-card" style={{ padding: '1rem 1.25rem', margin: 0, borderLeft: `4px solid ${color}` }}>
-            <div className="kpi-label">{label} qty</div>
+            <div className="kpi-label">{t(label)} {t('qty')}</div>
             <div className="kpi-value">{fmtQty(v)}</div>
-            {label === 'Closing' && userRole !== 'salesperson' && <div className="kpi-sub">Value at cost {inr(summary.totalValue, 0)}</div>}
+            {label === 'Closing' && userRole !== 'salesperson' && <div className="kpi-sub">{t('Value at cost')} {inr(summary.totalValue, 0)}</div>}
+            {label === 'Expiry / damaged' && <div className="kpi-sub">{t('Kept apart, never sold — not in closing')}</div>}
           </div>
         ))}
       </div>
@@ -112,11 +115,12 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
                   <th className="right">{sumTbl.sortLabel(t('Inward'), 'inward')}</th>
                   <th className="right">{sumTbl.sortLabel(t('Outward'), 'outward')}</th>
                   <th className="right">{sumTbl.sortLabel(t('Closing'), 'closing')}</th>
+                  <th className="right" title={t('Expired or broken goods returned by buyers, kept apart until they go back to the company or are written off. Not part of closing stock.')}>{sumTbl.sortLabel(t('Expiry / damaged'), 'damaged')}</th>
                   {userRole !== 'salesperson' && <th className="right">{sumTbl.sortLabel(t('Value (cost)'), 'value')}</th>}
                 </tr>
               </thead>
               <tbody>
-                {!loading && rows.length === 0 && <Empty colSpan={6}>{t('No items')}</Empty>}
+                {!loading && rows.length === 0 && <Empty colSpan={7}>{t('No items')}</Empty>}
                 {sumTbl.pageRows.map(r => (
                   <tr key={r.productId} style={r.status === 'inactive' ? { opacity: 0.55 } : undefined}>
                     <td className="strong">{r.name} <span className="small muted">{r.unit}</span></td>
@@ -124,6 +128,7 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
                     <td className="right text-green strong">{r.inward ? `+${fmtQty(r.inward)}` : '0'}</td>
                     <td className="right text-red strong">{r.outward ? `-${fmtQty(r.outward)}` : '0'}</td>
                     <td className={`right strong ${r.closing < 0 ? 'text-red' : ''}`}>{fmtQty(r.closing)}</td>
+                    <td className="right">{r.damaged > 0 ? <span className="ms-badge ms-badge-amber">{fmtQty(r.damaged)}</span> : <span className="muted">—</span>}</td>
                     {userRole !== 'salesperson' && <td className="right">{inr(r.value)}</td>}
                   </tr>
                 ))}
@@ -150,7 +155,7 @@ export default function StockRegisterScreen({ store, profile, userRole, dataVers
                     <td className="small mono nowrap">{fmtDateTime(x.date)}</td>
                     <td className="strong">{x.medicineName}</td>
                     <td className="mono small">{x.variantLabel || x.batchNo || '—'}</td>
-                    <td><span className={`ms-badge ${x.qtyChange > 0 ? 'ms-badge-green' : 'ms-badge-blue'}`}>{t(x.type)}</span></td>
+                    <td><span className={`ms-badge ${x.qtyChange > 0 ? 'ms-badge-green' : 'ms-badge-blue'}`}>{t(x.type)}</span>{x.bucket === 'damaged' && <div><span className="ms-badge ms-badge-amber" style={{ marginTop: 2 }}>{t('Expiry stock')}</span></div>}</td>
                     <td className="mono small text-primary">{x.reference || '—'}</td>
                     <td className={`right strong ${x.qtyChange < 0 ? 'text-red' : 'text-green'}`}>{x.qtyChange > 0 ? `+${fmtQty(x.qtyChange)}` : fmtQty(x.qtyChange)}</td>
                     <td className="right strong">{fmtQty(x.balance)}</td>

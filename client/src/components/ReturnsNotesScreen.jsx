@@ -46,6 +46,21 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
 
   // free
   const [partyName, setPartyName] = useState('');
+  // A return without a bill must belong to a saved party: add a new one in place if needed
+  const addNewParty = async () => {
+    const name = partyName.trim();
+    if (!name) return;
+    try {
+      const body = { storeId: store._id, name, state: store.state, stateCode: store.stateCode };
+      const created = type === 'credit_note' ? await api.createCustomer(body) : await api.createSupplier(body);
+      const doc = created.customer || created.supplier || created;
+      setParties(prev => [doc, ...prev]);
+      setPartyId(doc._id);
+      setPartyName(doc.name);
+      toast.success(type === 'credit_note' ? t('{name} added as a customer', { name: doc.name }) : t('{name} added as a supplier', { name: doc.name }));
+      onRefresh?.();
+    } catch (err) { toast.error(err.message); }
+  };
   const [freeLines, setFreeLines] = useState([freeLine()]);
 
   const productById = useMemo(() => new Map(products.map(p => [p._id, p])), [products]);
@@ -133,7 +148,7 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
         ...(l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {})
       }));
       if (!lines.length) return toast.error('Add at least one item with quantity');
-      if (type !== 'expiry_writeoff' && !partyName.trim()) return toast.error(type === 'credit_note' ? 'Enter the customer name' : 'Enter the supplier name');
+      if (type !== 'expiry_writeoff' && !partyId) return toast.error(type === 'credit_note' ? t('Pick the customer from the list (or add them as new)') : t('Pick the supplier from the list (or add them as new)'));
       payload = { ...base, partyName, ...(partyId ? { partyId } : {}), lines: lines.map(withBucket) };
     }
     setSaving(true);
@@ -225,7 +240,7 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                 </Field>
                 {mode === 'free' && type !== 'expiry_writeoff' && (
                   <Field label={type === 'credit_note' ? t('Customer name *') : t('Supplier name *')} style={{ gridColumn: 'span 2' }}
-                    hint={partyId ? t('Balance is adjusted against the oldest bills') : (partyName.trim() ? t('Not in the list — balance will not be adjusted') : '')}>
+                    hint={partyId ? t('Balance is adjusted against the oldest bills') : (partyName.trim() ? t('Not in the list yet — pick from the list or add as new') : t('Pick from the list'))}>
                     <ComboBox
                       value={partyName}
                       onChange={(v) => { setPartyName(v); setPartyId(''); }}
@@ -233,6 +248,11 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                       onSelect={(x) => { setPartyName(x.name); setPartyId(x._id); }}
                       renderItem={(x) => <div><strong>{x.name}</strong><div className="small muted">{[x.area, x.phone, x.gstin].filter(Boolean).join(' · ')}</div></div>}
                     />
+                    {!partyId && partyName.trim() && (
+                      <button type="button" className="btn-action btn-light btn-sm" style={{ marginTop: 6 }} onClick={addNewParty}>
+                        + {type === 'credit_note' ? t('Add "{name}" as a new customer', { name: partyName.trim() }) : t('Add "{name}" as a new supplier', { name: partyName.trim() })}
+                      </button>
+                    )}
                   </Field>
                 )}
               </div>

@@ -1025,6 +1025,50 @@ describe('Offline store end-to-end flow', () => {
     expect((await S().get(`/api/tally-export/vouchers.xml?storeId=${sid}`)).status).toBe(403);
   });
 
+  test('net cost: free goods and scheme/discount lower the real cost used for profit and stock value', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    // 30 + 5 free at ₹40, Sch 2 %, Disc 5 %  → taxable 1117.20 for 35 units → ₹31.92 each
+    const pb = await api().post('/api/purchases').send({ storeId: sid, supplierName: 'Cost Test Pharma', supplierBillNo: 'CT-1', date: new Date().toISOString().slice(0, 10),
+      lines: [{ name: 'Costtest Tab', qty: 30, free: 5, rate: 40, schemePercent: 2, discountPercent: 5, gstRate: 12, batchNo: 'CT1', expiryDate: futureExpiry(18), mrp: 60, saleRate: 50 }] });
+    expect(pb.status).toBe(201);
+    const prod = (await api().get(`/api/products?storeId=${sid}`)).body.find(x => x.name === 'Costtest Tab');
+    expect(prod.purchaseRate).toBe(40);                       // bill rate kept
+    expect(prod.netCost).toBe(31.92);                         // real cost per unit
+    expect(prod.batches.find(b => b.batchNo === 'CT1').netCost).toBe(31.92);
+    // stock value uses the real cost
+    const sum = (await api().get(`/api/stock-register/summary?storeId=${sid}`)).body;
+    const row = sum.rows.find(r => r.name === 'Costtest Tab');
+    expect(Math.abs(row.value - 35 * 31.92) < 0.05).toBe(true);
+    // sell 10: cost in the margin report is 10 × 31.92
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: sid, walkIn: true, invoiceMode: 'Cash', lines: [{ productId: prod._id, qty: 10 }] });
+    expect(inv.status).toBe(201);
+    const m = (await api().get(`/api/reports/margins?storeId=${sid}`)).body;
+    const it = (m.items || []).find(x => x.name === 'Costtest Tab');
+    expect(Math.abs(it.cost - 319.2) < 0.05).toBe(true);
+    // the salesman never sees cost
+    const S = signedIn((await request(app).post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    const sp = (await S().get(`/api/products?storeId=${sid}`)).body.find(x => x.name === 'Costtest Tab');
+    expect(sp.netCost).toBe(undefined);
+    expect(sp.batches[0].netCost).toBe(undefined);
+    // old stock (bought before net cost existed) is filled in once from its purchase bills
+    const { Product, AppSetting } = require('../server/models');
+    await Product.updateOne({ _id: prod._id }, { $set: { netCost: 0, 'batches.$[].netCost': 0 } });
+    await AppSetting.deleteOne({ key: 'migration.netCost.v1' });
+    await require('../server/services/costBackfill').backfillNetCost();
+    const after = await Product.findById(prod._id);
+    expect(after.netCost).toBe(31.92);
+    expect(after.batches.find(b => b.batchNo === 'CT1').netCost).toBe(31.92);
+  });
+
+  test('a return without a bill must belong to a saved customer / supplier', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    const r = await api().post('/api/returns').send({ storeId: sid, noteType: 'credit_note', partyName: 'Typed Name Only', reason: 'Other', lines: [{ productId: ctx.dolo._id, qty: 1, rate: 10, gstRate: 12 }] });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Pick the customer/);
+  });
+
   test('platform admin: sees every business, suspends one (its people are locked out), creates a business', async () => {
     if (!up) return;
     const raw = () => request(app);

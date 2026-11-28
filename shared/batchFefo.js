@@ -107,7 +107,7 @@ function allocateBatchesFefo(batches = [], qtyNeeded = 0, preferredBatchNo = '',
  * Adds or updates a batch in `batches` (e.g. Purchase entry or Sales Return)
  * and recomputes totalStock.
  */
-function upsertBatchStock(batches = [], { batchNo, expiryDate, importDate, mrp, purchaseRate, saleRate, qtyDelta }) {
+function upsertBatchStock(batches = [], { batchNo, expiryDate, importDate, mrp, purchaseRate, netCost, saleRate, qtyDelta }) {
   const cloned = batches.map(b => ({ ...(b.toObject ? b.toObject() : b) }));
   const normBatch = String(batchNo || 'DEFAULT').trim().toUpperCase();
   const idx = cloned.findIndex(b => (b.batchNo || '').toUpperCase() === normBatch);
@@ -119,6 +119,7 @@ function upsertBatchStock(batches = [], { batchNo, expiryDate, importDate, mrp, 
     if (importDate) existing.importDate = importDate;
     if (mrp !== undefined && Number(mrp) > 0) existing.mrp = Number(mrp);
     if (purchaseRate !== undefined && Number(purchaseRate) > 0) existing.purchaseRate = Number(purchaseRate);
+    if (netCost !== undefined && Number(netCost) > 0) existing.netCost = Number(netCost);
     if (saleRate !== undefined && Number(saleRate) > 0) existing.saleRate = Number(saleRate);
   } else if (Number(qtyDelta || 0) > 0) {
     cloned.push({
@@ -127,6 +128,7 @@ function upsertBatchStock(batches = [], { batchNo, expiryDate, importDate, mrp, 
       importDate: importDate || new Date(),
       mrp: Number(mrp || 0),
       purchaseRate: Number(purchaseRate || 0),
+      netCost: Number(netCost || 0),
       saleRate: Number(saleRate || 0),
       qty: Number(qtyDelta)
     });
