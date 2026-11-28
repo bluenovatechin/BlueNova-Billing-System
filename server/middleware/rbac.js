@@ -1,18 +1,17 @@
 /**
  * @file server/middleware/rbac.js
- * Roles, local sessions and PIN security for the offline install.
+ * Sign-in check, roles and business isolation for every API request.
  *
  * How it works
  * ------------
- * - Roles: owner, salesperson (salesman) and ca (auditor).
- * - "Open mode" (no Owner/CA PIN set on any store): anyone at the PC may pick a role,
- *   exactly like before. The role travels in the `x-user-role` header.
- * - "Locked mode" (at least one PIN set): the server ignores `x-user-role` and only trusts
- *   a signed session token (`x-session` header) that it issued after checking the PIN.
- *   Without a valid token a request is treated as Salesman.
+ * - Every /api request (except health, sign-up/sign-in/reset and the Tally agent) needs a sign-in
+ *   token: `Authorization: Bearer <token>`. Role headers sent by the browser are NOT trusted.
+ * - The role comes from the person's Membership (owner, salesperson, ca); routes check it with requireRole().
+ * - The request then runs inside its business's scope (server/tenant.js), so it only sees that business's data.
+ * - The old PIN role switch (x-session) is retired; people switch with their own password (/api/auth/switch).
  *
- * Tokens are HMAC-SHA256 signed with a random secret stored in the local database, so they
- * cannot be forged by editing browser storage.
+ * Tokens are HMAC-SHA256 signed with SESSION_SECRET (or a random secret stored in the database),
+ * so they cannot be forged by editing browser storage.
  */
 const crypto = require('crypto');
 const mongoose = require('mongoose');

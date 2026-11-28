@@ -63,6 +63,12 @@ router.post('/', requireRole('owner', 'salesperson'), handle(async (req, res) =>
   if (noteType !== 'credit_note' && req.actor.role !== 'owner') {
     throw httpError(403, 'Only the Owner can record supplier returns and write-offs');
   }
+  // A credit note without a bill adds stock and lowers what the customer owes with nothing to check it
+  // against, so only the Owner may record one. A Salesman returns goods against the original bill
+  // (limited to what that bill sold).
+  if (noteType === 'credit_note' && !req.body.linkedInvoiceId && req.actor.role !== 'owner') {
+    throw httpError(403, 'A return without a bill needs the Owner. Pick the original bill, or ask the Owner to record it.');
+  }
   const note = await withStockRetry(() => createReturn(req.body, req.actor));
   res.status(201).json(note);
 }));

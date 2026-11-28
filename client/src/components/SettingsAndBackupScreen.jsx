@@ -9,6 +9,7 @@ import { Field, Empty, toast, PasswordInput, CopyButton } from './ui';
 import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
 import { MENU } from './Sidebar';
 import { TeamCard } from './AccountScreens';
+import { DateRange as RangePicker, datePreset } from './ui';
 import { DocPrint } from './DocPrint';
 import { DATE_FORMATS, NUMBER_FORMATS, FONTS, TEMPLATE_FIELDS, DEFAULT_TEMPLATES, fillTemplate } from '../utils/printFormat';
 import { GST_RATES } from '../utils/industry';
@@ -786,6 +787,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
 
       {tab === 'Tally & CA' && (
         <div>
+          <TallyFileCard store={store} />
           <div className="box-card">
             <div className="box-card-header"><div className="box-card-title">TallyPrime company & ledger names</div></div>
             <div className="box-card-body">
@@ -935,6 +937,42 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Tally by file: for when the agent cannot run (e.g. the CA's Tally is on another PC). */
+const TALLY_KINDS = [['sales', 'Sales bills'], ['purchase', 'Purchase bills'], ['notes', 'Credit / debit notes'], ['money', 'Receipts, payments, expenses']];
+function TallyFileCard({ store }) {
+  const t = useT();
+  const [range, setRange] = useState(() => datePreset('month'));
+  const [kinds, setKinds] = useState(TALLY_KINDS.map(k => k[0]));
+  const get = (part) => api.downloadTallyFile(part, store._id, range, kinds.join(',')).catch(err => toast.error(err.message));
+  return (
+    <div className="box-card">
+      <div className="box-card-header"><div className="box-card-title"><Download size={15} style={{ verticalAlign: 'middle' }} /> {t('Send to Tally by file')}</div></div>
+      <div className="box-card-body">
+        <p className="small muted" style={{ marginTop: 0 }}>{t('Use this when the Tally agent is not running, or your CA uses Tally on another computer. If the agent already sends everything, you do not need this.')}</p>
+        <RangePicker from={range.from} to={range.to} onChange={setRange} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem 1rem', margin: '0.75rem 0' }}>
+          {TALLY_KINDS.map(([k, label]) => (
+            <label key={k} className="check-row" style={{ margin: 0 }}>
+              <input type="checkbox" checked={kinds.includes(k)} onChange={e => setKinds(e.target.checked ? [...kinds, k] : kinds.filter(x => x !== k))} />
+              <span>{t(label)}</span>
+            </label>
+          ))}
+        </div>
+        <div className="toolbar-group">
+          <button className="btn-action btn-light" disabled={!kinds.length} onClick={() => get('masters')}><Download size={14} /> {t('Step 1: Masters file')}</button>
+          <button className="btn-action btn-blue" disabled={!kinds.length} onClick={() => get('vouchers')}><Download size={14} /> {t('Step 2: Vouchers file')}</button>
+        </div>
+        <ol className="small" style={{ margin: '0.75rem 0 0', paddingLeft: '1.2rem' }}>
+          <li>{t('Open the right company in TallyPrime.')}</li>
+          <li>{t('Import → Masters → choose the Step 1 file (ledgers and stock items).')}</li>
+          <li>{t('Import → Transactions → choose the Step 2 file (bills, notes, receipts, payments).')}</li>
+          <li>{t('Import each period only once; Tally shows an error for vouchers it already has.')}</li>
+        </ol>
+      </div>
     </div>
   );
 }

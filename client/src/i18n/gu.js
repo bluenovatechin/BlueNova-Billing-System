@@ -1180,6 +1180,18 @@ const gu = {
   "Purchase register (Excel)": "ખરીદી રજિસ્ટર (Excel)",
   "Sales Tax Register (Datewise) for the dates shown — ready to print or give to your CA": "બતાવેલી તારીખોનું સેલ્સ ટેક્સ રજિસ્ટર (તારીખવાર) — છાપવા કે CA ને આપવા તૈયાર",
   "Purchase Tax Register (Datewise) with input GST (ITC) for the dates shown": "બતાવેલી તારીખોનું પરચેઝ ટેક્સ રજિસ્ટર (તારીખવાર), ઇનપુટ GST (ITC) સાથે",
+  "Send to Tally by file": "ફાઇલ દ્વારા Tally માં મોકલો",
+  "Use this when the Tally agent is not running, or your CA uses Tally on another computer. If the agent already sends everything, you do not need this.": "Tally એજન્ટ ચાલુ ન હોય, અથવા તમારા CA બીજા કમ્પ્યુટર પર Tally વાપરતા હોય ત્યારે આ વાપરો. એજન્ટ બધું મોકલતો હોય તો આની જરૂર નથી.",
+  "Sales bills": "વેચાણ બિલ",
+  "Purchase bills": "ખરીદી બિલ",
+  "Credit / debit notes": "ક્રેડિટ / ડેબિટ નોટ",
+  "Receipts, payments, expenses": "રસીદ, ચુકવણી, ખર્ચ",
+  "Step 1: Masters file": "પગલું 1: માસ્ટર્સ ફાઇલ",
+  "Step 2: Vouchers file": "પગલું 2: વાઉચર ફાઇલ",
+  "Open the right company in TallyPrime.": "TallyPrime માં સાચી કંપની ખોલો.",
+  "Import → Masters → choose the Step 1 file (ledgers and stock items).": "Import → Masters → પગલું 1 ની ફાઇલ પસંદ કરો (લેજર અને સ્ટોક આઇટમ).",
+  "Import → Transactions → choose the Step 2 file (bills, notes, receipts, payments).": "Import → Transactions → પગલું 2 ની ફાઇલ પસંદ કરો (બિલ, નોટ, રસીદ, ચુકવણી).",
+  "Import each period only once; Tally shows an error for vouchers it already has.": "દરેક સમયગાળો ફક્ત એક વાર ઇમ્પોર્ટ કરો; જે વાઉચર પહેલેથી હોય તેના માટે Tally ભૂલ બતાવે છે.",
 };
 
 export default gu;

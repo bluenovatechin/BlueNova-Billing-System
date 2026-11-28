@@ -197,7 +197,7 @@ export default function ReturnsNotesScreen({ store, profile, userRole, products,
                 <div className="box-card-title">{current.label}</div>
                 <div className="small muted">{current.hint}</div>
               </div>
-              {type !== 'expiry_writeoff' && (
+              {type !== 'expiry_writeoff' && userRole === 'owner' && (
                 <div className="toolbar-group">
                   <button className={`btn-action btn-sm ${mode === 'linked' ? 'btn-blue' : 'btn-light'}`} onClick={() => { setMode('linked'); resetForm(); }}>
                     Against {type === 'credit_note' ? 'an invoice' : 'a purchase bill'}

@@ -987,6 +987,44 @@ describe('Offline store end-to-end flow', () => {
     expect((await other().get(`/api/reports/register/sales.xlsx?storeId=${sid}`)).status).toBe(404);
   });
 
+  test('salesman returns need the original bill; Owner may record a return without a bill', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    const S = signedIn((await request(app).post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    const free = { storeId: sid, noteType: 'credit_note', partyId: ctx.cust._id, partyType: 'customer', reason: 'Other', lines: [{ productId: ctx.dolo._id, qty: 1, rate: 10, gstRate: 12 }] };
+    const r1 = await S().post('/api/returns').send(free);
+    expect(r1.status).toBe(403);
+    expect(r1.body.error).toMatch(/Owner/);
+    // against a bill the salesman may return what that bill sold
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: sid, customerId: ctx.cust._id, invoiceMode: 'Credit', lines: [{ productId: ctx.dolo._id, qty: 2 }] });
+    const line = inv.body.lines[0];
+    const r2 = await S().post('/api/returns').send({ storeId: sid, noteType: 'credit_note', linkedInvoiceId: inv.body._id, reason: 'Other',
+      lines: [{ productId: ctx.dolo._id, name: line.name, qty: 1, rate: line.rate, gstRate: line.gstRate, batchNo: line.batchNo, expiryDate: line.expiryDate }] });
+    expect(r2.status).toBe(201);
+    // the Owner can still record one without a bill
+    expect((await api().post('/api/returns').send(free)).status).toBe(201);
+  });
+
+  test('Tally by file: masters + vouchers for every document type, Owner/CA only', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    const m = await api().get(`/api/tally-export/masters.xml?storeId=${sid}`);
+    expect(m.status).toBe(200);
+    expect(m.text).toMatch(/<LEDGER /);
+    expect(m.text).toMatch(/<STOCKITEM /);
+    const v = await api().get(`/api/tally-export/vouchers.xml?storeId=${sid}`);
+    expect(v.status).toBe(200);
+    for (const type of ['Sales', 'Purchase', 'Credit Note', 'Receipt']) expect(v.text).toMatch(new RegExp(`VCHTYPE="${type}"`));
+    // only purchases
+    const p = await api().get(`/api/tally-export/vouchers.xml?storeId=${sid}&types=purchase`);
+    expect(p.text).toMatch(/VCHTYPE="Purchase"/);
+    expect(/VCHTYPE="Sales"/.test(p.text)).toBe(false);
+    // nothing in an empty period
+    expect((await api().get(`/api/tally-export/vouchers.xml?storeId=${sid}&from=2001-01-01&to=2001-01-31`)).status).toBe(404);
+    const S = signedIn((await request(app).post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    expect((await S().get(`/api/tally-export/vouchers.xml?storeId=${sid}`)).status).toBe(403);
+  });
+
   test('platform admin: sees every business, suspends one (its people are locked out), creates a business', async () => {
     if (!up) return;
     const raw = () => request(app);
