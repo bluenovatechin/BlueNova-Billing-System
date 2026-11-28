@@ -90,3 +90,27 @@ function handle(fn) {
 }
 
 module.exports = { escapeRegex, dateRangeFilter, parseLocalDate, documentDate, httpError, pick, round2, handle };
+
+/** "YYYY-MM-DD" of a date in local (Indian) time. */
+function ymd(d) {
+  const x = new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Books are locked up to store.lockDate (e.g. after the GST return is filed or the CA closes the year).
+ * Nothing dated on or before it may be added, changed or cancelled — so records shown to an auditor never move.
+ */
+function assertPeriodOpen(store, dates, what = 'This entry') {
+  const lock = store?.lockDate;
+  if (!lock) return;
+  for (const d of [].concat(dates).filter(Boolean)) {
+    if (ymd(d) <= lock) {
+      const shown = lock.split('-').reverse().join('-');
+      throw httpError(400, `${what} is dated ${ymd(d).split('-').reverse().join('-')}, but the books are locked up to ${shown} (returns already filed). Record a correction in an open period, or ask the Owner to change the lock date in Settings → Store Details.`);
+    }
+  }
+}
+
+module.exports.ymd = ymd;
+module.exports.assertPeriodOpen = assertPeriodOpen;

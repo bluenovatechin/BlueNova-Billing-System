@@ -8,6 +8,8 @@ const FIELDS = [
   'cgstLedger', 'sgstLedger', 'igstLedger', 'roundOffLedger', 'discountLedger', 'cashLedger',
   'bankLedger', 'purchaseLedger', 'salesReturnLedger', 'purchaseReturnLedger'
 ];
+// may be cleared (blank = use the main ledger)
+const OPTIONAL = ['inputCgstLedger', 'inputSgstLedger', 'inputIgstLedger', 'upiLedger', 'cardLedger', 'chequeLedger'];
 
 async function getOrCreate(storeId) {
   let map = await TallyLedgerMap.findOne({ storeId });
@@ -31,6 +33,15 @@ router.put('/:storeId', requireRole('owner', 'ca'), handle(async (req, res) => {
   if (req.body.salesLedgers && typeof req.body.salesLedgers === 'object') {
     for (const [rate, name] of Object.entries(req.body.salesLedgers)) {
       if (String(name || '').trim()) map.salesLedgers.set(String(rate), String(name).trim());
+    }
+  }
+  for (const k of OPTIONAL) {
+    if (req.body[k] !== undefined) map[k] = String(req.body[k] || '').trim().slice(0, 120);
+  }
+  if (req.body.purchaseLedgers && typeof req.body.purchaseLedgers === 'object') {
+    for (const [rate, name] of Object.entries(req.body.purchaseLedgers)) {
+      const v = String(name || '').trim();
+      if (v) map.purchaseLedgers.set(String(rate), v); else map.purchaseLedgers.delete(String(rate));
     }
   }
   if (req.body.perRateTaxLedgers && typeof req.body.perRateTaxLedgers === 'object') {

@@ -16,7 +16,9 @@ const customerSchema = new mongoose.Schema({
   // Balance brought over from the old software (what the buyer owed on the day we started)
   openingBalance: { type: Number, default: 0, min: 0 },
   openingPaid: { type: Number, default: 0, min: 0 },
-  customFields: { type: mongoose.Schema.Types.Mixed, default: {} } // the store's own extra fields
+  customFields: { type: mongoose.Schema.Types.Mixed, default: {} }, // the store's own extra fields
+  // Customers with bills are never deleted (records must stay for audits); they are made inactive
+  status: { type: String, enum: ['active', 'inactive'], default: 'active' }
 }, { timestamps: true });
 
 customerSchema.index({ storeId: 1, name: 1 });

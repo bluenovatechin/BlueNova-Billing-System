@@ -92,8 +92,8 @@ function body(ws, hr, columns, rows, { greyRow } = {}) {
 }
 
 /** GST rate-wise summary from document lines (taxable and tax per slab). */
-function rateSheet(wb, store, title, from, to, docs, minus = []) {
-  const ws = wb.addWorksheet('GST rate-wise');
+function rateSheet(wb, store, title, from, to, docs, minus = [], sheetName = 'GST rate-wise') {
+  const ws = wb.addWorksheet(sheetName);
   const cols = [
     { header: 'GST %', width: 9, num: false }, { header: 'Taxable', width: 15, num: true },
     { header: 'CGST', width: 13, num: true }, { header: 'SGST', width: 13, num: true },
@@ -122,7 +122,7 @@ function rateSheet(wb, store, title, from, to, docs, minus = []) {
 }
 
 /** Sales Tax Register: invoices (cancelled ones kept in the series with zero values) + credit notes + rate summary. */
-async function salesRegister({ storeId, from, to }) {
+async function salesRegister({ storeId, from, to, wb: into }) {
   const store = await Store.findById(storeId);
   if (!store) throw httpError(404, 'Store not found');
   const range = dateRangeFilter(from, to);
@@ -132,7 +132,7 @@ async function salesRegister({ storeId, from, to }) {
     ReturnNote.find({ ...q, noteType: 'credit_note', isCancelled: { $ne: true } }).sort({ date: 1, createdAt: 1 })
   ]);
 
-  const wb = new ExcelJS.Workbook();
+  const wb = into || new ExcelJS.Workbook();
   wb.creator = 'BlueNova Billing';
   const ws = wb.addWorksheet('Sales register');
   const cols = [
@@ -192,12 +192,12 @@ async function salesRegister({ storeId, from, to }) {
     round2(n.totals?.taxable), round2(n.totals?.cgst), round2(n.totals?.sgst), round2(n.totals?.igst), round2(n.totals?.roundOff), round2(n.totals?.grandTotal)
   ]));
 
-  rateSheet(wb, store, 'Sales — GST rate-wise summary', from, to, live, notes);
+  rateSheet(wb, store, 'Sales — GST rate-wise summary', from, to, live, notes, into ? 'GST rate-wise (sales)' : 'GST rate-wise');
   return { wb, name: `Sales-Tax-Register-${from || 'all'}-to-${to || 'today'}.xlsx` };
 }
 
 /** Purchase Tax Register: purchase bills + debit notes (returns to supplier) + rate summary (ITC). */
-async function purchaseRegister({ storeId, from, to }) {
+async function purchaseRegister({ storeId, from, to, wb: into }) {
   const store = await Store.findById(storeId);
   if (!store) throw httpError(404, 'Store not found');
   const range = dateRangeFilter(from, to);
@@ -207,7 +207,7 @@ async function purchaseRegister({ storeId, from, to }) {
     ReturnNote.find({ ...q, noteType: 'debit_note', isCancelled: { $ne: true } }).sort({ date: 1, createdAt: 1 })
   ]);
 
-  const wb = new ExcelJS.Workbook();
+  const wb = into || new ExcelJS.Workbook();
   wb.creator = 'BlueNova Billing';
   const ws = wb.addWorksheet('Purchase register');
   const cols = [
@@ -258,8 +258,8 @@ async function purchaseRegister({ storeId, from, to }) {
     round2(n.totals?.taxable), round2(n.totals?.cgst), round2(n.totals?.sgst), round2(n.totals?.igst), round2(n.totals?.roundOff), round2(n.totals?.grandTotal)
   ]));
 
-  rateSheet(wb, store, 'Purchases — GST rate-wise summary (ITC)', from, to, live, notes);
+  rateSheet(wb, store, 'Purchases — GST rate-wise summary (ITC)', from, to, live, notes, into ? 'GST rate-wise (ITC)' : 'GST rate-wise');
   return { wb, name: `Purchase-Tax-Register-${from || 'all'}-to-${to || 'today'}.xlsx` };
 }
 
-module.exports = { salesRegister, purchaseRegister };
+module.exports = { salesRegister, purchaseRegister, heading, body, INR, dmy };

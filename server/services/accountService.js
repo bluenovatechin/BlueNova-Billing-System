@@ -155,11 +155,22 @@ async function releaseFromDoc(partyType, doc, keep) {
       released = round2(released + take);
     }
     v.allocations = v.allocations.filter(a => Number(a.amount) > 0.005);
+    resync(v);
     await v.save();
   }
   doc.paidAmount = round2(Math.max(0, Number(doc.paidAmount || 0) - released));
   setStatus(doc, c);
   return released;
+}
+
+
+/** A voucher / note already in Tally whose bill adjustments changed is sent again (Alter). */
+function resync(doc) {
+  if (doc?.tally && (doc.tally.syncedAt || doc.tally.status === 'synced') && !doc.isCancelled) {
+    doc.tally.status = 'pending';
+    doc.tally.action = 'Alter';
+    doc.tally.error = '';
+  }
 }
 
 /**
@@ -182,6 +193,7 @@ async function applyAdvances(storeId, partyType, partyId) {
     if (!r.allocations.length) break; // nothing left to adjust against
     doc.allocations.push(...r.allocations);
     doc.onAccount = r.onAccount;
+    resync(doc);
     await doc.save();
     applied = round2(applied + before - r.onAccount);
   }

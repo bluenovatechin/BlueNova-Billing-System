@@ -209,6 +209,8 @@ export const api = {
   cancelInvoice: (id, reason, moneyAction) => post(`/invoices/${id}/cancel`, { reason, moneyAction }),
   retryInvoice: (id) => post(`/invoices/${id}/retry`),
   downloadTallyFile: (part, storeId, range = {}, types) => download(`/tally-export/${part}.xml?${qs({ storeId, ...range, types })}`, `tally-${part}.xml`),
+  downloadAuditPack: (storeId, range = {}) => download(`/reports/audit-pack.xlsx?${qs({ storeId, ...range })}`, 'audit-pack.xlsx'),
+  getBatchTrace: (storeId, batch, item) => fetchJson(`/reports/batch-trace?${qs({ storeId, batch, item })}`),
   downloadRegister: (kind, storeId, range = {}) => download(`/reports/register/${kind}.xlsx?${qs({ storeId, ...range })}`, `${kind}-register.xlsx`),
   downloadInvoiceXml: (id, invoiceNo) => download(`/invoices/${id}/tally-xml`, `tally-${invoiceNo}.xml`),
   downloadBulkXml: (storeId, query = {}) => download(`/invoices/tally-xml?${qs({ storeId, ...query })}`, 'tally-invoices.xml'),

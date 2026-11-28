@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { Customer, Invoice, Store } = require('../models');
+const { Customer, Invoice, Store, ReturnNote, VoucherEntry } = require('../models');
 const { validateGSTIN, resolveStateCode, STATE_GST_CODES } = require('../../shared/gst');
 const { requireRole, recordAudit } = require('../middleware/rbac');
 const { handle, escapeRegex, httpError, pick } = require('../utils/http');
 
-const FIELDS = ['name', 'buyerId', 'area', 'phone', 'address', 'state', 'stateCode', 'gstin', 'dlNumber', 'creditLimit', 'creditDays', 'openingBalance'];
+const FIELDS = ['name', 'buyerId', 'area', 'phone', 'address', 'state', 'stateCode', 'gstin', 'dlNumber', 'creditLimit', 'creditDays', 'openingBalance', 'status'];
 /** Keeps the store's own extra field values: short strings under known keys. */
 function cleanCustomValues(input, defs) {
   if (input === undefined) return undefined;
@@ -24,6 +24,7 @@ function clean(body, { partial = false } = {}) {
   const c = pick(body, FIELDS);
   for (const k of Object.keys(c)) if (typeof c[k] === 'string') c[k] = c[k].trim();
   if (!partial && !c.name) throw httpError(400, 'Customer name is required');
+  if (c.status !== undefined) c.status = c.status === 'inactive' ? 'inactive' : 'active';
   for (const k of ['creditLimit', 'creditDays', 'openingBalance']) {
     if (c[k] === undefined) continue;
     const n = c[k] === '' || c[k] === null ? 0 : Number(c[k]);
@@ -106,6 +107,16 @@ router.delete('/:id', requireRole('owner'), handle(async (req, res) => {
   if (!customer) throw httpError(404, 'Customer not found');
   const open = await Invoice.findOne({ customerId: customer._id, isCancelled: false, paymentStatus: { $ne: 'paid' } });
   if (open) throw httpError(400, `${customer.name} still has unpaid invoice ${open.invoiceNo}. Settle it before deleting.`);
+  // Any bill, note or payment: keep the customer (their account must stay for audits), just hide them
+  const used = await Invoice.exists({ customerId: customer._id })
+    || await ReturnNote.exists({ partyType: 'customer', partyId: customer._id })
+    || await VoucherEntry.exists({ partyType: 'customer', partyId: customer._id });
+  if (used) {
+    customer.status = 'inactive';
+    await customer.save();
+    await recordAudit({ storeId: customer.storeId, actor: req.actor, action: 'customer.deactivate', entityType: 'Customer', entityId: customer._id, summary: `Made customer ${customer.name} inactive` });
+    return res.json({ message: `${customer.name} has bills or payments, so they were marked inactive instead of deleted (records are kept for audits).`, deactivated: true });
+  }
   await Customer.deleteOne({ _id: customer._id });
   await recordAudit({ storeId: customer.storeId, actor: req.actor, action: 'customer.delete', entityType: 'Customer', entityId: customer._id, summary: `Deleted customer ${customer.name}` });
   res.json({ message: 'Customer deleted successfully' });

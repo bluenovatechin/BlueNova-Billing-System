@@ -105,3 +105,4 @@ router.post('/purchase-entry', (req, res) => {
 });
 
 module.exports = router;
+module.exports.periodSummary = periodSummary;

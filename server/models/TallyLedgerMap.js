@@ -32,7 +32,15 @@ const tallyLedgerMapSchema = new mongoose.Schema({
   bankLedger: { type: String, default: "Bank Account", trim: true }, // UPI / card / bank receipts & payments
   purchaseLedger: { type: String, default: "Purchase Account", trim: true },
   salesReturnLedger: { type: String, default: "Sales Return", trim: true },
-  purchaseReturnLedger: { type: String, default: "Purchase Return", trim: true }
+  purchaseReturnLedger: { type: String, default: "Purchase Return", trim: true },
+  // Optional (blank = use the ledger above). Many CAs keep these separate:
+  inputCgstLedger: { type: String, default: '', trim: true },   // GST paid on purchases
+  inputSgstLedger: { type: String, default: '', trim: true },
+  inputIgstLedger: { type: String, default: '', trim: true },
+  purchaseLedgers: { type: Map, of: String, default: {} },     // GST rate -> "Purchase @12%"
+  upiLedger: { type: String, default: '', trim: true },         // e.g. "GPay - HDFC"
+  cardLedger: { type: String, default: '', trim: true },        // card machine settlement bank
+  chequeLedger: { type: String, default: '', trim: true }       // cheque / NEFT bank
 }, { timestamps: true });
 
 module.exports = mongoose.model('TallyLedgerMap', tallyLedgerMapSchema);

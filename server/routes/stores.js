@@ -4,13 +4,13 @@ const { Store, TallyLedgerMap, Invoice, PurchaseBill, Counter, StoreAsset } = re
 const { validateGSTIN, resolveStateCode, STATE_GST_CODES, getFinancialYear, formatStoreInvoiceNumber, parseDocumentSeq } = require('../../shared/gst');
 const { getProfile, BUSINESS_TYPES, GST_RATES } = require('../../shared/industry');
 const { requireRole, recordAudit } = require('../middleware/rbac');
-const { handle, httpError, pick } = require('../utils/http');
+const { ymd, handle, httpError, pick } = require('../utils/http');
 const { cleanPrefixes } = require('../utils/docNumbers');
 const assets = require('../services/assetService');
 
 const EDITABLE = [
   'name', 'address', 'state', 'stateCode', 'gstin', 'panNo', 'dlNo20B', 'dlNo21B', 'fssaiNo', 'phone', 'email',
-  'jurisdiction', 'tallyCompanyName', 'invoicePrefix', 'invoiceNumberFormat', 'tallyMode', 'businessType', 'allowNegativeStock',
+  'jurisdiction', 'tallyCompanyName', 'invoicePrefix', 'invoiceNumberFormat', 'tallyMode', 'tallySendBatches', 'tallyKeepCancelled', 'lockDate', 'businessType', 'allowNegativeStock',
   'printFormat', 'logoUrl', 'themeColor', 'themeMode', 'invoiceConfig', 'bankName', 'bankAccountNo', 'bankIfsc',
   'bankBranch', 'upiId', 'pharmacistName', 'pharmacistRegNo', 'expiryReturnCredit', 'creditLimitAction',
   'appName', 'docPrefixes', 'menuConfig', 'billDefaults', 'messageTemplates', 'customFields'
@@ -233,6 +233,13 @@ router.put('/:id', requireRole('owner'), handle(async (req, res) => {
   if (d.invoiceConfig) d.invoiceConfig = { ...(store.invoiceConfig?.toObject ? store.invoiceConfig.toObject() : store.invoiceConfig), ...d.invoiceConfig };
   if (d.docPrefixes) d.docPrefixes = { ...(store.docPrefixes?.toObject ? store.docPrefixes.toObject() : store.docPrefixes), ...d.docPrefixes };
 
+  if (d.lockDate !== undefined) {
+    d.lockDate = String(d.lockDate || '').trim();
+    if (d.lockDate && !/^\d{4}-\d{2}-\d{2}$/.test(d.lockDate)) throw httpError(400, 'Lock date must be a date (YYYY-MM-DD)');
+    if (d.lockDate && d.lockDate > ymd(new Date())) throw httpError(400, 'The lock date cannot be in the future');
+  }
+  for (const k of ['tallySendBatches', 'tallyKeepCancelled']) if (d[k] !== undefined) d[k] = Boolean(d[k]);
+  const lockChanged = d.lockDate !== undefined && d.lockDate !== (store.lockDate || '');
   const changedType = d.businessType && d.businessType !== store.businessType;
   store.set(d);
   await store.save();
@@ -245,6 +252,10 @@ router.put('/:id', requireRole('owner'), handle(async (req, res) => {
     entityId: store._id,
     summary: changedType ? `Changed store industry to ${getProfile(store.businessType).label}` : 'Updated store settings'
   });
+  if (lockChanged) {
+    await recordAudit({ storeId: store._id, actor: req.actor, action: 'books.lock', entityType: 'Store', entityId: store._id,
+      summary: store.lockDate ? `Books locked up to ${store.lockDate}` : 'Books unlocked (no lock date)' });
+  }
   res.json(publicStore(store));
 }));
 
@@ -344,8 +355,12 @@ router.post('/:id/settings-import', requireRole('owner'), handle(async (req, res
 router.delete('/:id', requireRole('owner'), handle(async (req, res) => {
   const store = await Store.findById(req.params.id);
   if (!store) throw httpError(404, 'Store not found');
-  if (await Invoice.exists({ storeId: store._id }) || await PurchaseBill.exists({ storeId: store._id })) {
-    throw httpError(400, 'This store has bills and cannot be deleted. Take a backup and keep it for your records.');
+  const { ReturnNote, VoucherEntry, StockTransaction } = require('../models');
+  const has = await Invoice.exists({ storeId: store._id }) || await PurchaseBill.exists({ storeId: store._id })
+    || await ReturnNote.exists({ storeId: store._id }) || await VoucherEntry.exists({ storeId: store._id })
+    || await StockTransaction.exists({ storeId: store._id });
+  if (has) {
+    throw httpError(400, 'This store has bills, stock or payments and cannot be deleted — GST and drug rules require keeping records for years. Take a backup and keep it for your records.');
   }
   await Store.deleteOne({ _id: store._id });
   await TallyLedgerMap.deleteOne({ storeId: store._id });

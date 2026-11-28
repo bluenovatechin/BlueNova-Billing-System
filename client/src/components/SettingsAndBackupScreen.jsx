@@ -74,7 +74,7 @@ function storeForm(store) {
     businessType: store.businessType || 'general', invoicePrefix: store.invoicePrefix || 'INV', invoiceNumberFormat: store.invoiceNumberFormat || 'prefix', allowNegativeStock: Boolean(store.allowNegativeStock),
     expiryReturnCredit: { basis: store.expiryReturnCredit?.basis || 'bill_rate', percent: store.expiryReturnCredit?.percent ?? 100 },
     creditLimitAction: store.creditLimitAction || 'warn',
-    printFormat: store.printFormat || 'standard_a4', tallyCompanyName: store.tallyCompanyName || '', tallyMode: store.tallyMode || 'item',
+    printFormat: store.printFormat || 'standard_a4', tallyCompanyName: store.tallyCompanyName || '', tallyMode: store.tallyMode || 'item', tallySendBatches: Boolean(store.tallySendBatches), tallyKeepCancelled: Boolean(store.tallyKeepCancelled), lockDate: store.lockDate || '',
     logoUrl: store.logoUrl || '', themeColor: store.themeColor || '#2563eb', themeMode: store.themeMode || 'light',
     appName: store.appName || '',
     docPrefixes: Object.fromEntries(DOC_TYPES.map(([k, , def]) => [k, store.docPrefixes?.[k] || def])),
@@ -230,7 +230,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
     setSaving(true);
     try {
       if (isOwner) {
-        const updated = await api.updateStore(store._id, { tallyCompanyName: form.tallyCompanyName, tallyMode: form.tallyMode });
+        const updated = await api.updateStore(store._id, { tallyCompanyName: form.tallyCompanyName, tallyMode: form.tallyMode, tallySendBatches: Boolean(form.tallySendBatches), tallyKeepCancelled: Boolean(form.tallyKeepCancelled) });
         onStoreUpdated(updated);
       }
       setLedgerMap(await api.updateLedgerMap(store._id, ledgerMap));
@@ -313,6 +313,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
         {tabs.map(x => <button key={x} className={`btn-action ${tab === x ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab(x)}>{t(x)}</button>)}
       </div>
 
+      {tab === 'Store Details' && isOwner && <LockBooksCard store={store} onStoreUpdated={onStoreUpdated} />}
       {tab === 'Store Details' && (
         <form onSubmit={saveStore}>
           <div className="box-card">
@@ -806,11 +807,44 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                 <div className="form-grid g4">
                   {[
                     ['cgstLedger', 'CGST'], ['sgstLedger', 'SGST'], ['igstLedger', 'IGST'], ['roundOffLedger', 'Round off'],
-                    ['cashLedger', 'Cash'], ['bankLedger', 'Bank (UPI / card / cheque)'], ['purchaseLedger', 'Purchase'],
+                    ['cashLedger', 'Cash'], ['bankLedger', 'Bank (main account)'], ['purchaseLedger', 'Purchase'],
                     ['salesReturnLedger', 'Sales return'], ['purchaseReturnLedger', 'Purchase return']
                   ].map(([k, l]) => (
-                    <Field key={k} label={`${l} ledger`}><input className="form-input" value={ledgerMap[k] || ''} onChange={e => setLedgerMap({ ...ledgerMap, [k]: e.target.value })} /></Field>
+                    <Field key={k} label={`${t(l)} ${t('ledger')}`}><input className="form-input" value={ledgerMap[k] || ''} onChange={e => setLedgerMap({ ...ledgerMap, [k]: e.target.value })} /></Field>
                   ))}
+                </div>
+              )}
+              {ledgerMap && (
+                <details className="tally-advanced">
+                  <summary>{t('More ledgers (ask your CA) — leave blank to use the ledgers above')}</summary>
+                  <div className="form-hint" style={{ margin: '0.4rem 0 0.6rem' }}>{t('Many CAs keep GST paid on purchases (input) apart from GST on sales (output), a purchase ledger per GST rate, and a separate bank for UPI or card money. Fill only what your CA asks for.')}</div>
+                  <div className="form-grid g3">
+                    {[['inputCgstLedger', 'Input CGST (purchases)'], ['inputSgstLedger', 'Input SGST (purchases)'], ['inputIgstLedger', 'Input IGST (purchases)'],
+                      ['upiLedger', 'UPI money goes to (bank)'], ['cardLedger', 'Card money goes to (bank)'], ['chequeLedger', 'Cheque / NEFT goes to (bank)']].map(([k, l]) => (
+                      <Field key={k} label={t(l)}><input className="form-input" value={ledgerMap[k] || ''} placeholder={t('same as above')} onChange={e => setLedgerMap({ ...ledgerMap, [k]: e.target.value })} /></Field>
+                    ))}
+                  </div>
+                  <div className="form-label" style={{ marginTop: '0.5rem' }}>{t('Purchase ledger per GST rate')}</div>
+                  <div className="form-grid g4">
+                    {GST_RATES.filter(r => r > 0).map(r => (
+                      <Field key={r} label={`${t('Purchase')} @${r}%`}>
+                        <input className="form-input" value={ledgerMap.purchaseLedgers?.[r] || ''} placeholder={ledgerMap.purchaseLedger || 'Purchase Account'}
+                          onChange={e => setLedgerMap({ ...ledgerMap, purchaseLedgers: { ...(ledgerMap.purchaseLedgers || {}), [r]: e.target.value } })} />
+                      </Field>
+                    ))}
+                  </div>
+                </details>
+              )}
+              {isOwner && (
+                <div className="tally-options">
+                  <label className="check-row">
+                    <input type="checkbox" checked={Boolean(form.tallySendBatches)} disabled={form.tallyMode === 'accounting'} onChange={e => set('tallySendBatches', e.target.checked)} />
+                    <span><strong>{t('Send batch number and expiry to Tally')}</strong><br /><span className="small muted">{t('Turn on only if your CA keeps batch-wise stock in Tally (common for medicines).')}</span></span>
+                  </label>
+                  <label className="check-row">
+                    <input type="checkbox" checked={Boolean(form.tallyKeepCancelled)} onChange={e => set('tallyKeepCancelled', e.target.checked)} />
+                    <span><strong>{t('Keep cancelled bills in Tally too')}</strong><br /><span className="small muted">{t('A bill cancelled before it reached Tally is still created there, marked Cancelled — so Tally shows every bill number (GST series).')}</span></span>
+                  </label>
                 </div>
               )}
               <p className="small muted" style={{ marginBottom: '0.75rem' }}>{t('Sales ledgers are named per GST rate (“Sales @5%”, “Sales @18%” …). Missing ledgers, parties and stock items are created in Tally automatically.')}</p>
@@ -972,6 +1006,39 @@ function TallyFileCard({ store }) {
           <li>{t('Import → Transactions → choose the Step 2 file (bills, notes, receipts, payments).')}</li>
           <li>{t('Import each period only once; Tally shows an error for vouchers it already has.')}</li>
         </ol>
+      </div>
+    </div>
+  );
+}
+
+/** Lock books up to a date (after the GST return is filed / the CA closes the year). */
+function LockBooksCard({ store, onStoreUpdated }) {
+  const t = useT();
+  const [date, setDate] = useState(store.lockDate || '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setDate(store.lockDate || ''); }, [store.lockDate]);
+  const save = async (value) => {
+    if (value && !window.confirm(t('Lock all bills, purchases, notes and payments dated on or before {d}? Nobody can add, change or cancel them after this.', { d: value.split('-').reverse().join('-') }))) return;
+    setBusy(true);
+    try {
+      const updated = await api.updateStore(store._id, { lockDate: value });
+      onStoreUpdated(updated);
+      toast.success(value ? t('Books locked up to {d}', { d: value.split('-').reverse().join('-') }) : t('Books unlocked'));
+    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="box-card">
+      <div className="box-card-header"><div className="box-card-title"><Lock size={15} style={{ verticalAlign: 'middle' }} /> {t('Lock books (after GST filing / audit)')}</div><HelpLink guide="audit" /></div>
+      <div className="box-card-body">
+        <p className="small muted" style={{ marginTop: 0 }}>{t('After your CA files the GST return for a month (or closes the year), lock the books up to that date. Bills, purchases, notes and payments of that period then cannot be added, changed or cancelled — so what the auditor saw never changes.')}</p>
+        <div className="toolbar-group">
+          <input type="date" className="form-input" style={{ maxWidth: 200 }} value={date} onChange={e => setDate(e.target.value)} />
+          <button type="button" className="btn-action btn-blue" disabled={busy || !date || date === (store.lockDate || '')} onClick={() => save(date)}><Lock size={14} /> {t('Lock up to this date')}</button>
+          {store.lockDate && <button type="button" className="btn-action btn-light" disabled={busy} onClick={() => window.confirm(t('Remove the lock? Old records can be changed again (this is written in the activity log).')) && save('')}>{t('Unlock')}</button>}
+        </div>
+        <div className="small" style={{ marginTop: 6 }}>{store.lockDate
+          ? <span className="text-green strong">{t('Locked up to {d}', { d: store.lockDate.split('-').reverse().join('-') })}</span>
+          : <span className="muted">{t('Not locked')}</span>}</div>
       </div>
     </div>
   );

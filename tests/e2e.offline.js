@@ -1069,6 +1069,86 @@ describe('Offline store end-to-end flow', () => {
     expect(r.body.error).toMatch(/Pick the customer/);
   });
 
+  test('audit readiness: audit pack, batch trace, books lock, records never deleted', async () => {
+    if (!up) return;
+    const ExcelJS = require('exceljs');
+    const sid = ctx.store._id;
+    const bin = (r) => r.buffer(true).parse((res, cb) => { const d = []; res.on('data', c => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
+
+    // Audit pack: one Excel with every register
+    const pack = await bin(api().get(`/api/reports/audit-pack.xlsx?storeId=${sid}`));
+    expect(pack.status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(pack.body);
+    const names = wb.worksheets.map(w => w.name);
+    for (const n of ['Summary', 'Sales register', 'Credit notes', 'Purchase register', 'Debit notes', 'HSN summary', 'Document series', 'Stock summary', 'Batch stock', 'Schedule H', 'Cash & bank book', 'Outstanding', 'Expiry write-offs', 'Activity log']) {
+      expect(names.includes(n)).toBe(true);
+    }
+    const series = wb.getWorksheet('Document series');
+    const invRow = [7, 8, 9, 10].map(r => series.getRow(r)).find(r => r.getCell(1).value === 'Invoices for outward supply');
+    const invs = (await api().get(`/api/invoices?storeId=${sid}`)).body;
+    expect(invRow.getCell(5).value).toBe(invs.length);
+    expect(invRow.getCell(6).value).toBe(invs.filter(i => i.isCancelled).length);
+    // a salesman cannot download it
+    const S = signedIn((await request(app).post('/api/auth/login').send({ email: 'counter@test.local', password: 'newcounter1' })).body.token);
+    expect((await S().get(`/api/reports/audit-pack.xlsx?storeId=${sid}`)).status).toBe(403);
+
+    // Batch trace: where batch CT1 came from and where it went
+    const tr = (await api().get(`/api/reports/batch-trace?storeId=${sid}&batch=ct1`)).body;
+    expect(tr.purchases[0].party).toBe('Cost Test Pharma');
+    expect(tr.purchases[0].qty).toBe(30);
+    expect(tr.sales.reduce((s, r) => s + r.qty, 0) >= 10).toBe(true);
+    expect(tr.stock[0].item).toBe('Costtest Tab');
+
+    // Books lock: nothing on or before the lock date can be added, edited or cancelled
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await api().put(`/api/stores/${sid}`).send({ lockDate: '2999-01-01' })).status).toBe(400); // not in the future
+    expect((await api().put(`/api/stores/${sid}`).send({ lockDate: today })).status).toBe(200);
+    const bill = await owner(api().post('/api/invoices')).send({ storeId: sid, walkIn: true, invoiceMode: 'Cash', lines: [{ productId: ctx.dolo._id, qty: 1 }] });
+    expect(bill.status).toBe(400);
+    expect(bill.body.error).toMatch(/locked/);
+    const liveInv = invs.find(i => !i.isCancelled);
+    expect((await api().post(`/api/invoices/${liveInv._id}/cancel`).send({ reason: 'x' })).status).toBe(400);
+    expect((await api().post('/api/vouchers').send({ storeId: sid, voucherType: 'Expense', ledgerName: 'Tea', amount: 10, paymentMode: 'cash' })).status).toBe(400);
+    const logs = (await api().get(`/api/system/audit-logs?storeId=${sid}`)).body;
+    expect((logs.logs || logs).some(l => /Books locked up to/.test(l.summary))).toBe(true);
+    expect((await api().put(`/api/stores/${sid}`).send({ lockDate: '' })).status).toBe(200);    // unlock (audited)
+    expect((await owner(api().post('/api/invoices')).send({ storeId: sid, walkIn: true, invoiceMode: 'Cash', lines: [{ productId: ctx.dolo._id, qty: 1 }] })).status).toBe(201);
+
+    // Records are never deleted: a customer with bills becomes inactive; a store with history cannot be deleted
+    const del = await api().delete(`/api/customers/${ctx.cust._id}`);
+    if (del.status === 200) {
+      expect(del.body.deactivated).toBe(true);
+      expect((await api().get(`/api/customers/${ctx.cust._id}`)).body.status).toBe('inactive');
+      await api().put(`/api/customers/${ctx.cust._id}`).send({ status: 'active' });
+    } else {
+      expect(del.status).toBe(400); // still owes money
+    }
+    expect((await api().delete(`/api/stores/${sid}`)).status).toBe(400);
+  });
+
+  test('Tally: money taken with a bill knows its bill number; cancelled-before-sync kept when the store wants it', async () => {
+    if (!up) return;
+    const sid = ctx.store._id;
+    const inv = await owner(api().post('/api/invoices')).send({ storeId: sid, customerId: ctx.cust._id, invoiceMode: 'Credit', paidNow: 20, lines: [{ productId: ctx.dolo._id, qty: 1 }] });
+    expect(inv.status).toBe(201);
+    const vs = (await api().get(`/api/vouchers?storeId=${sid}`)).body;
+    expect(vs.find(v => String(v.linkedInvoiceId) === String(inv.body._id)).linkedDocNo).toBe(inv.body.invoiceNo);
+    // never synced + store keeps cancelled → queued for Tally as Cancel
+    await api().put(`/api/stores/${sid}`).send({ tallyKeepCancelled: true });
+    const c = await api().post(`/api/invoices/${inv.body._id}/cancel`).send({ reason: 'test', moneyAction: 'refund' });
+    expect(c.body.tally.status).toBe('pending');
+    expect(c.body.tally.action).toBe('Cancel');
+    await api().put(`/api/stores/${sid}`).send({ tallyKeepCancelled: false });
+    // optional Tally ledgers can be set and cleared
+    const lm = await api().put(`/api/ledger-map/${sid}`).send({ inputCgstLedger: 'Input CGST', upiLedger: 'GPay', purchaseLedgers: { 12: 'Purchase @12%' } });
+    expect(lm.body.inputCgstLedger).toBe('Input CGST');
+    expect(lm.body.purchaseLedgers['12']).toBe('Purchase @12%');
+    const cleared = await api().put(`/api/ledger-map/${sid}`).send({ upiLedger: '', purchaseLedgers: { 12: '' } });
+    expect(cleared.body.upiLedger).toBe('');
+    expect(cleared.body.purchaseLedgers['12']).toBe(undefined);
+  });
+
   test('platform admin: sees every business, suspends one (its people are locked out), creates a business', async () => {
     if (!up) return;
     const raw = () => request(app);

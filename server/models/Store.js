@@ -32,8 +32,14 @@ const storeSchema = new mongoose.Schema({
   tallyMode: { 
     type: String, 
     enum: ['item', 'accounting'], 
-    default: 'item' 
+    default: 'item'
   },
+  // Send real batch numbers and expiry to Tally (only if the CA keeps batch-wise stock in Tally)
+  tallySendBatches: { type: Boolean, default: false },
+  // A bill / note cancelled before it reached Tally is still created there, marked Cancelled (keeps the number series)
+  tallyKeepCancelled: { type: Boolean, default: false },
+  // Books locked up to this date (YYYY-MM-DD): nothing dated on or before it can be added, edited or cancelled
+  lockDate: { type: String, default: '' },
   businessType: {
     type: String,
     enum: BUSINESS_TYPES,

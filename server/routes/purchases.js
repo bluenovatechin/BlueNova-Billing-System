@@ -5,7 +5,7 @@ const { calculateGstInvoice, getFinancialYear, formatInvoiceNumber, validateGSTI
 const { getProfile } = require('../../shared/industry');
 const { StockBatchJob, withStockRetry } = require('../services/stockService');
 const { requireRole, recordAudit } = require('../middleware/rbac');
-const { handle, httpError, escapeRegex, documentDate, dateRangeFilter } = require('../utils/http');
+const { handle, httpError, escapeRegex, documentDate, dateRangeFilter, assertPeriodOpen } = require('../utils/http');
 const { docPrefix } = require('../utils/docNumbers');
 const { releaseFromDoc } = require('../services/accountService');
 const { findSupplier } = require('./suppliers');
@@ -155,6 +155,7 @@ async function savePurchase(body, actor, editId) {
   const gstin = supplier.gstin || '';
 
   const billDate = documentDate(date || existing?.date);
+  assertPeriodOpen(store, [billDate, existing?.date], existing ? `Purchase ${existing.billNo}` : 'This purchase bill');
   const financialYear = getFinancialYear(billDate);
   if (existing && financialYear !== existing.financialYear) throw httpError(400, 'The bill date can only change within the same financial year');
 
@@ -338,6 +339,7 @@ async function cancelPurchase(id, reason, actor) {
   if (notes) throw httpError(400, 'A supplier return (debit note) exists for this bill. Cancel the debit note first.');
 
   const store = await Store.findById(bill.storeId);
+  assertPeriodOpen(store, bill.date, `Purchase ${bill.billNo}`);
   const job = new StockBatchJob({ storeId: bill.storeId, actor, date: new Date(), reference: `${bill.billNo} (${bill.supplierBillNo})`, allowNegative: Boolean(store?.allowNegativeStock) });
   await reverseLines(job, bill, 'Purchase Cancelled', `Cancelled: ${reason}`);
 

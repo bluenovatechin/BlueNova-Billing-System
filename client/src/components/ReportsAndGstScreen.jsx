@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, ShieldAlert, TrendingUp, ShoppingCart, Download, Info } from 'lucide-react';
+import { FileSpreadsheet, ShieldAlert, TrendingUp, ShoppingCart, Download, Info, Archive, PackageSearch } from 'lucide-react';
+import { AuditPackCard, BatchTrace } from './AuditTools';
 import { api } from '../api';
 import { useT } from '../prefs';
 import { inr, fmtDate, monthRange, financialYearRange, downloadCsv } from '../utils/format';
@@ -69,9 +70,14 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
       <div className="tabs">
         <button className={`btn-action ${tab === 'gst' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('gst')}><FileSpreadsheet size={14} /> {t('GST Summary')}</button>
         {showScheduleH && <button className={`btn-action ${tab === 'schedule-h' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('schedule-h')}><ShieldAlert size={14} /> {t('Schedule H Register')}</button>}
-        <button className={`btn-action ${tab === 'margins' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('margins')}><TrendingUp size={14} /> Profit & Margins</button>
+        <button className={`btn-action ${tab === 'margins' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('margins')}><TrendingUp size={14} /> {t('Profit & Margins')}</button>
         <button className={`btn-action ${tab === 'reorder' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('reorder')}><ShoppingCart size={14} /> {t('Reorder List')}</button>
+        <button className={`btn-action ${tab === 'audit' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('audit')}><Archive size={14} /> {t('Audit pack')}</button>
+        {profile.features.batch && <button className={`btn-action ${tab === 'trace' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('trace')}><PackageSearch size={14} /> {t('Batch trace')}</button>}
       </div>
+
+      {tab === 'audit' && <AuditPackCard store={store} range={range} setRange={setRange} />}
+      {tab === 'trace' && profile.features.batch && <BatchTrace store={store} profile={profile} />}
 
       {tab === 'gst' && gst && (
         <div>

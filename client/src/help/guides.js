@@ -51,6 +51,8 @@ export const GUIDES = [
           [T('List of items / customers / suppliers', 'આઇટમ / ગ્રાહક / સપ્લાયરની યાદી'), T('Items (Medicines DB), Customers or Suppliers → Export Excel', 'Items (Medicines DB), Customers અથવા Suppliers → Export Excel'), T('Excel (.xlsx)', 'Excel (.xlsx)'), T('You (to edit and import back)', 'તમે (સુધારીને પાછું ઇમ્પોર્ટ કરવા)')],
           [T('Expired / expiring stock list', 'એક્સપાયર / એક્સપાયર થવાનો સ્ટોક'), T('Expiry Stock → CSV', 'Expiry Stock → CSV'), T('CSV', 'CSV'), T('You, company rep', 'તમે, કંપની પ્રતિનિધિ')],
           [T('Medicines register (Schedule H)', 'દવાનું રજિસ્ટર (Schedule H)'), T('Reports & GST → Schedule H → CSV', 'Reports & GST → Schedule H → CSV'), T('CSV', 'CSV'), T('Drug inspector', 'ડ્રગ ઇન્સ્પેક્ટર')],
+          [T('EVERYTHING for a CA or inspector, one file', 'CA કે ઇન્સ્પેક્ટર માટે બધું, એક ફાઇલમાં'), T('Reports & GST → Audit pack → Download audit pack (Excel)', 'Reports & GST → Audit pack → Download audit pack (Excel)'), T('Excel (.xlsx), many sheets', 'Excel (.xlsx), ઘણી શીટ'), T('CA ✅ , GST officer, drug inspector', 'CA ✅ , GST અધિકારી, ડ્રગ ઇન્સ્પેક્ટર')],
+          [T('Where one batch came from / went', 'એક બેચ ક્યાંથી આવ્યો / ક્યાં ગયો'), T('Reports & GST → Batch trace', 'Reports & GST → Batch trace'), T('On screen', 'સ્ક્રીન પર'), T('You, drug inspector (recall)', 'તમે, ડ્રગ ઇન્સ્પેક્ટર (રિકૉલ)')],
           [T('Full safety copy of the shop data', 'દુકાનના ડેટાની પૂરી સલામતી નકલ'), T('Settings → Backup & Audit Log → Download backup file', 'Settings → Backup & Audit Log → Download backup file'), T('Backup (.json)', 'બેકઅપ (.json)'), T('Only you ❌ not for CA', 'ફક્ત તમે ❌ CA માટે નહીં')]
         ] },
       { type: 'warn', text: T('The backup file (.json) is only for keeping your data safe or moving it to another computer. It does not open in Excel or Tally. Never send it to anyone.', 'બેકઅપ ફાઇલ (.json) ફક્ત ડેટા સલામત રાખવા કે બીજા કમ્પ્યુટરમાં લઈ જવા માટે છે. એ Excel કે Tally માં ખૂલતી નથી. કોઈને મોકલશો નહીં.') }
@@ -81,6 +83,8 @@ export const GUIDES = [
           [T('Sales register CSV', 'Sales register CSV'), T('➖ Not needed', '➖ જરૂર નથી'), T('Same as the Excel register, plainer', 'Excel રજિસ્ટર જેવું જ, સાદું')],
           [T('Backup file (.json)', 'બેકઅપ ફાઇલ (.json)'), T('❌ Never', '❌ ક્યારેય નહીં'), T('It is your private full data copy', 'એ તમારા પૂરા ડેટાની ખાનગી નકલ છે')]
         ] },
+      { type: 'tip', text: T('Year end or audit: one file has everything — Reports & GST → Audit pack. Send that instead of separate files.', 'વર્ષના અંતે કે ઓડિટમાં: એક ફાઇલમાં બધું — Reports & GST → Audit pack. અલગ ફાઇલોને બદલે એ મોકલો.') },
+      { type: 'tip', text: T('After the CA files a month, lock it: Settings → Store Details → Lock books. Then those bills can never change.', 'CA મહિનો ફાઇલ કરે પછી લૉક કરો: Settings → Store Details → Lock books. પછી એ બિલ ક્યારેય બદલાય નહીં.') },
       { type: 'tip', text: T('Even easier: add your CA as a team member with the role "CA / Accountant" (Settings → Security & Staff). The CA can then sign in and download these files whenever needed, but cannot change bills.', 'વધુ સરળ: CA ને "CA / Accountant" ભૂમિકા સાથે ટીમમાં ઉમેરો (Settings → Security & Staff). પછી CA જાતે સાઇન-ઇન કરી જરૂર પડે ત્યારે ફાઇલો ડાઉનલોડ કરી શકે, પણ બિલ બદલી શકે નહીં.') }
     ]
   },
@@ -144,6 +148,8 @@ export const GUIDES = [
       { type: 'steps', items: [
         T('Type the company name in "Company name exactly as in Tally".', '"Company name exactly as in Tally" માં કંપનીનું નામ લખો.'),
         T('Check the ledger names (Sales, CGST, SGST, IGST, Cash, Bank, Purchase…). They must match the ledgers in your Tally. If your CA already has ledgers, ask for their exact names. If a ledger does not exist, BlueNova creates it in Tally.', 'લેજરના નામ તપાસો (Sales, CGST, SGST, IGST, Cash, Bank, Purchase…). એ તમારા Tally ના લેજર જેવા જ હોવા જોઈએ. CA પાસે લેજર હોય તો તેમના ચોક્કસ નામ પૂછો. લેજર ન હોય તો BlueNova Tally માં બનાવે છે.'),
+        T('Ask your CA about the optional boxes under "More ledgers": Input CGST/SGST/IGST (GST on purchases), a purchase ledger per GST rate, and a separate bank for UPI / card / cheque money. Leave them blank if the CA does not need them.', '"More ledgers" નીચેના વૈકલ્પિક ખાના વિશે CA ને પૂછો: Input CGST/SGST/IGST (ખરીદી પરનો GST), દરેક GST દર માટે ખરીદી લેજર, અને UPI / કાર્ડ / ચેક માટે અલગ બેંક. CA ને જરૂર ન હોય તો ખાલી રાખો.'),
+        T('Medicines: if your CA keeps batch-wise stock in Tally, tick "Send batch number and expiry to Tally". To show every bill number in Tally (also cancelled ones), tick "Keep cancelled bills in Tally too".', 'દવા: CA Tally માં બેચ પ્રમાણે સ્ટોક રાખે તો "Send batch number and expiry to Tally" ટિક કરો. Tally માં દરેક બિલ નંબર (રદ થયેલા પણ) બતાવવા "Keep cancelled bills in Tally too" ટિક કરો.'),
         T('Press "Save Tally settings".', '"Save Tally settings" દબાવો.'),
         T('Press "Create agent token" and copy the long code. It is shown only once (you can create a new one any time).', '"Create agent token" દબાવો અને લાંબો કોડ કૉપિ કરો. એ ફક્ત એક વાર દેખાય છે (નવો ગમે ત્યારે બનાવી શકાય).')
       ] },
@@ -160,6 +166,12 @@ export const GUIDES = [
         T('The top bar of BlueNova shows "Tally online".', 'BlueNova ની ઉપરની પટ્ટીમાં "Tally online" દેખાય.'),
         T('Make a test bill. In Invoices its Tally column turns "Synced" within about 30 seconds.', 'ટેસ્ટ બિલ બનાવો. Invoices માં તેનો Tally કૉલમ લગભગ 30 સેકન્ડમાં "Synced" થાય.'),
         T('In Tally, open Day Book: the bill is there.', 'Tally માં Day Book ખોલો: બિલ ત્યાં હશે.')
+      ] },
+      { type: 'p', text: T('What reaches Tally:', 'Tally માં શું પહોંચે છે:') },
+      { type: 'list', items: [
+        T('Sales and purchase bills with their items, so Tally\'s stock is correct (goods in on purchases and sales returns, goods out on sales and supplier returns).', 'વેચાણ અને ખરીદી બિલ આઇટમ સાથે, જેથી Tally નો સ્ટોક સાચો રહે (ખરીદી અને વેચાણ પરતમાં માલ અંદર, વેચાણ અને સપ્લાયર પરતમાં બહાર).'),
+        T('Bill-by-bill: every receipt and payment is linked to the bills it settled, so Tally\'s outstanding and ageing match BlueNova.', 'બિલ-બાય-બિલ: દરેક રસીદ અને ચુકવણી જે બિલ ચૂકવ્યા તેની સાથે જોડાય છે, જેથી Tally નું બાકી અને એજિંગ BlueNova જેવું જ રહે.'),
+        T('Customers, suppliers, items, GST and bank ledgers are created in Tally by themselves.', 'ગ્રાહક, સપ્લાયર, આઇટમ, GST અને બેંક લેજર Tally માં આપમેળે બને છે.')
       ] },
       { type: 'tip', text: T('Every day: open Tally with the company, and keep the agent window open. That is all. Purchases, returns, receipts, payments and expenses go to Tally too.', 'રોજ: કંપની સાથે Tally ખોલો અને એજન્ટ વિન્ડો ખુલ્લી રાખો. બસ એટલું જ. ખરીદી, પરત, રસીદ, ચુકવણી અને ખર્ચ પણ Tally માં જાય છે.') }
     ]
@@ -209,8 +221,50 @@ export const GUIDES = [
           [T('A bill shows "Failed" with a reason', 'બિલ પર કારણ સાથે "Failed"'), T('Read the reason under it (often a wrong ledger name). Fix it in Settings → Tally & CA, then press Retry on the bill.', 'નીચે લખેલું કારણ વાંચો (ઘણી વાર ખોટું લેજર નામ). Settings → Tally & CA માં સુધારો, પછી બિલ પર Retry દબાવો.')],
           [T('Agent window says the token is wrong', 'એજન્ટ વિન્ડો કહે token ખોટો છે'), T('Create a new agent token in BlueNova, paste it in the .env file, start the agent again.', 'BlueNova માં નવો agent token બનાવો, .env ફાઇલમાં પેસ્ટ કરો, એજન્ટ ફરી ચાલુ કરો.')],
           [T('File import: "already exists"', 'ફાઇલ ઇમ્પોર્ટ: "already exists"'), T('That bill is already in Tally (imported before or sent by the agent). Nothing to do.', 'એ બિલ પહેલેથી Tally માં છે (અગાઉ ઇમ્પોર્ટ કે એજન્ટે મોકલ્યું). કંઈ કરવાનું નથી.')],
+          [T('"…the books are locked up to…"', '"…the books are locked up to…"'), T('That date is closed (GST filed). Make the correction in the current month with a credit / debit note, or the Owner changes the lock date in Settings → Store Details.', 'એ તારીખ બંધ છે (GST ભરાયું). ચાલુ મહિનામાં ક્રેડિટ / ડેબિટ નોટથી સુધારો, અથવા માલિક Settings → Store Details માં લૉક તારીખ બદલે.')],
+          [T('Tally stock or outstanding looks different', 'Tally નો સ્ટોક કે બાકી અલગ દેખાય'), T('Check that the agent shows no "Failed" bills, and that the same month was not also imported by file. Ask the CA to check "Maintain balances bill-by-bill" is on for parties.', 'એજન્ટમાં કોઈ "Failed" બિલ નથી અને એ જ મહિનો ફાઇલથી પણ ઇમ્પોર્ટ નથી થયો તે તપાસો. પાર્ટી માટે "Maintain balances bill-by-bill" ચાલુ છે તે CA પાસે તપાસાવો.')],
           [T('File import: ledger "does not exist"', 'ફાઇલ ઇમ્પોર્ટ: લેજર "does not exist"'), T('Import the Step 1 (masters) file first, then the Step 2 file again.', 'પહેલાં Step 1 (masters) ફાઇલ ઇમ્પોર્ટ કરો, પછી Step 2 ફાઇલ ફરી.')]
         ] }
+    ]
+  },
+
+  // ------------------------------------------------------------------ audit
+  {
+    id: 'audit',
+    icon: 'ShieldCheck',
+    title: T('Be ready for a government audit or inspection', 'સરકારી ઓડિટ કે તપાસ માટે તૈયાર રહો'),
+    summary: T('GST and drug rules: keep records for years, show them in minutes.', 'GST અને દવાના નિયમો: વર્ષો સુધી રેકોર્ડ રાખો, મિનિટોમાં બતાવો.'),
+    blocks: [
+      { type: 'p', text: T('The law asks you to keep every bill, purchase, stock and payment record for many years (GST: about 6 years; medicines: registers and batch records). BlueNova never deletes them — and gives you everything in one file.', 'કાયદો દરેક બિલ, ખરીદી, સ્ટોક અને ચુકવણીનો રેકોર્ડ ઘણાં વર્ષો રાખવાનું કહે છે (GST: આશરે 6 વર્ષ; દવા: રજિસ્ટર અને બેચ રેકોર્ડ). BlueNova એ ક્યારેય કાઢી નાખતું નથી — અને બધું એક જ ફાઇલમાં આપે છે.') },
+      { type: 'p', text: T('1. Download the Audit pack (one Excel file with every register):', '1. ઓડિટ પેક ડાઉનલોડ કરો (બધા રજિસ્ટર સાથે એક Excel ફાઇલ):') },
+      { type: 'where', text: T('Reports & GST → Audit pack', 'Reports & GST → Audit pack') },
+      { type: 'steps', items: [
+        T('Choose the period: a month, or tap a financial year (the last 6 years are listed).', 'સમયગાળો પસંદ કરો: એક મહિનો, અથવા નાણાકીય વર્ષ પર ટૅપ કરો (છેલ્લા 6 વર્ષ દેખાય છે).'),
+        T('Press "Download audit pack (Excel)".', '"Download audit pack (Excel)" દબાવો.'),
+        T('Give the file to the officer or your CA. Each sheet is one register: Summary, Sales, Credit notes, Purchases, Debit notes, GST rate-wise, HSN, Document series, Stock, Batch stock, Schedule H, Cash & bank book, Outstanding, Write-offs, Activity log.', 'ફાઇલ અધિકારી કે CA ને આપો. દરેક શીટ એક રજિસ્ટર છે: Summary, Sales, Credit notes, Purchases, Debit notes, GST rate-wise, HSN, Document series, Stock, Batch stock, Schedule H, Cash & bank book, Outstanding, Write-offs, Activity log.')
+      ] },
+      { type: 'p', text: T('2. Find one batch quickly (recall or inspector question):', '2. એક બેચ ઝડપથી શોધો (રિકૉલ કે ઇન્સ્પેક્ટરનો પ્રશ્ન):') },
+      { type: 'where', text: T('Reports & GST → Batch trace', 'Reports & GST → Batch trace') },
+      { type: 'list', items: [
+        T('Type the batch number → you see the supplier and bill it came from, every customer who bought it (with phone and drug licence), returns, and the stock left.', 'બેચ નંબર લખો → કયા સપ્લાયર અને બિલથી આવ્યો, કયા ગ્રાહકોએ લીધો (ફોન અને ડ્રગ લાઇસન્સ સાથે), પરત, અને બાકી સ્ટોક દેખાશે.')
+      ] },
+      { type: 'p', text: T('3. Lock the books after filing (so nothing changes later):', '3. ફાઇલિંગ પછી ચોપડા લૉક કરો (પછી કંઈ ન બદલાય):') },
+      { type: 'where', text: T('Settings → Store Details → Lock books', 'Settings → Store Details → Lock books') },
+      { type: 'steps', items: [
+        T('After your CA files the GST return of a month, choose the last date of that month and press "Lock up to this date".', 'CA મહિનાનું GST રિટર્ન ભરે પછી, એ મહિનાની છેલ્લી તારીખ પસંદ કરી "Lock up to this date" દબાવો.'),
+        T('From now on, nobody can add, change or cancel bills, purchases, notes or payments of that period. A mistake found later is corrected with a credit / debit note in the current month — the way GST expects.', 'હવેથી કોઈ એ સમયગાળાના બિલ, ખરીદી, નોટ કે ચુકવણી ઉમેરી, બદલી કે રદ કરી શકશે નહીં. પછી મળેલી ભૂલ ચાલુ મહિનામાં ક્રેડિટ / ડેબિટ નોટથી સુધારાય — GST માં એ જ રીત છે.'),
+        T('Only the Owner can unlock, and the activity log records it.', 'ફક્ત માલિક અનલૉક કરી શકે, અને એક્ટિવિટી લૉગમાં નોંધાય છે.')
+      ] },
+      { type: 'table',
+        head: [T('Rule', 'નિયમ'), T('How BlueNova keeps it', 'BlueNova કેવી રીતે પાળે')],
+        rows: [
+          [T('Never delete a bill', 'બિલ ક્યારેય ન કાઢો'), T('Bills are cancelled, not deleted. The number stays, with the reason, in every register.', 'બિલ રદ થાય છે, કાઢી નખાતા નથી. નંબર કારણ સાથે દરેક રજિસ્ટરમાં રહે છે.')],
+          [T('Keep customer / supplier records', 'ગ્રાહક / સપ્લાયરના રેકોર્ડ રાખો'), T('A customer, supplier or item with history is made inactive instead of deleted.', 'ઇતિહાસવાળા ગ્રાહક, સપ્લાયર કે આઇટમ કાઢવાને બદલે નિષ્ક્રિય થાય છે.')],
+          [T('Know who changed what', 'કોણે શું બદલ્યું તે ખબર હોય'), T('Activity log: every edit, cancel, lock and setting change with name and time.', 'એક્ટિવિટી લૉગ: દરેક સુધારો, રદ, લૉક અને સેટિંગ ફેરફાર નામ અને સમય સાથે.')],
+          [T('Batch and expiry for medicines', 'દવા માટે બેચ અને એક્સપાયરી'), T('Every purchase and sale keeps its batch; expired goods are kept apart and written off with a note.', 'દરેક ખરીદી અને વેચાણમાં બેચ રહે છે; એક્સપાયર માલ અલગ રહે અને નોટ સાથે નાશ થાય.')],
+          [T('Old years', 'જૂના વર્ષો'), T('Any financial year can be opened again: pick it in Quick dates or in the Audit pack.', 'કોઈ પણ નાણાકીય વર્ષ ફરી ખોલી શકાય: Quick dates કે Audit pack માં પસંદ કરો.')]
+        ] },
+      { type: 'warn', text: T('Also keep a backup file of every year (Settings → Backup & Audit Log → Download backup file) on a pen drive or Google Drive.', 'દર વર્ષની બેકઅપ ફાઇલ પણ (Settings → Backup & Audit Log → Download backup file) પેન ડ્રાઇવ કે Google Drive પર રાખો.') }
     ]
   },
 
@@ -268,6 +322,6 @@ export const GUIDES = [
 /** Which guides each role sees (the server enforces the real permissions). */
 export const GUIDES_FOR = {
   owner: GUIDES.map(g => g.id),
-  ca: ['start', 'files', 'ca', 'formats', 'tally-which', 'tally-auto', 'tally-file', 'tally-problems', 'install'],
+  ca: ['start', 'files', 'ca', 'audit', 'formats', 'tally-which', 'tally-auto', 'tally-file', 'tally-problems', 'install'],
   salesperson: ['start', 'formats', 'install']
 };

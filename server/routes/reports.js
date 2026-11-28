@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Invoice, PurchaseBill, ReturnNote, Product, Customer, Supplier, VoucherEntry } = require('../models');
 const { requireRole } = require('../middleware/rbac');
-const { handle, dateRangeFilter, round2, httpError } = require('../utils/http');
+const { handle, dateRangeFilter, round2, httpError, escapeRegex } = require('../utils/http');
 const { parseExpirySortable } = require('../../shared/batchFefo');
 const { unitCost: costOf } = require('../utils/cost');
 
@@ -454,6 +454,61 @@ router.get('/register/:kind.xlsx', OWNER_CA, handle(async (req, res) => {
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
   res.end(Buffer.from(await wb.xlsx.writeBuffer()));
+}));
+
+// GET Audit / Year-end pack: every register in one Excel file (any period, years back)
+router.get('/audit-pack.xlsx', OWNER_CA, handle(async (req, res) => {
+  const { storeId, from, to } = req.query;
+  if (!storeId) throw httpError(400, 'storeId is required');
+  const { wb, name } = await require('../services/auditPack').auditPack({ storeId, from, to, actorName: req.actor?.name });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.end(Buffer.from(await wb.xlsx.writeBuffer()));
+}));
+
+// GET Batch trace: for one batch number — which supplier it came from, which customers bought it, returns, and stock left.
+// Used for a drug recall or an inspector's question ("who did you sell batch X to?").
+router.get('/batch-trace', OWNER_CA, handle(async (req, res) => {
+  const { storeId } = req.query;
+  const batch = String(req.query.batch || '').trim().toUpperCase();
+  if (!storeId) throw httpError(400, 'storeId is required');
+  if (!batch) throw httpError(400, 'Enter a batch number');
+  const rx = new RegExp(`^${escapeRegex(batch)}$`, 'i');
+  const item = String(req.query.item || '').trim().toLowerCase();
+  const itemOk = (name) => !item || String(name || '').toLowerCase().includes(item);
+  const [purchases, invoices, notes, products] = await Promise.all([
+    PurchaseBill.find({ storeId, 'lines.batchNo': rx }).sort({ date: 1 }),
+    Invoice.find({ storeId, $or: [{ 'lines.batchNo': rx }, { 'lines.batchAllocations.batchNo': rx }] }).sort({ date: 1 }),
+    ReturnNote.find({ storeId, 'lines.batchNo': rx }).sort({ date: 1 }),
+    Product.find({ storeId, $or: [{ 'batches.batchNo': rx }, { 'damagedBatches.batchNo': rx }] })
+  ]);
+  const inRows = [];
+  for (const b of purchases) for (const l of b.lines || []) {
+    if (!rx.test(l.batchNo || '') || !itemOk(l.name)) continue;
+    inRows.push({ date: b.date, docNo: b.billNo, supplierBillNo: b.supplierBillNo, party: b.supplierName, gstin: b.supplierGstin || '', item: l.name, expiry: l.expiryDate, qty: Number(l.qty || 0), free: Number(l.free || 0), rate: l.rate, cancelled: b.isCancelled });
+  }
+  const outRows = [];
+  for (const inv of invoices) for (const l of inv.lines || []) {
+    if (!itemOk(l.name)) continue;
+    const allocs = (l.batchAllocations || []).filter(a => rx.test(a.batchNo || ''));
+    const qty = allocs.length ? allocs.reduce((s, a) => s + Number(a.qty || 0), 0) : (rx.test(l.batchNo || '') ? Number(l.qty || 0) + Number(l.free || 0) : 0);
+    if (!qty) continue;
+    outRows.push({ date: inv.date, docNo: inv.invoiceNo, party: inv.customerName, phone: inv.customerPhone || '', dl: inv.customerDlNumber || '', address: inv.customerAddress || '', item: l.name, qty, cancelled: inv.isCancelled });
+  }
+  const retRows = [];
+  for (const n of notes) for (const l of n.lines || []) {
+    if (!rx.test(l.batchNo || '') || !itemOk(l.name)) continue;
+    retRows.push({ date: n.date, docNo: n.noteNo, type: n.noteType, party: n.partyName, item: l.name, qty: Number(l.qty || 0), reason: n.reason, cancelled: n.isCancelled });
+  }
+  const stock = [];
+  for (const p of products) {
+    if (!itemOk(p.name)) continue;
+    const s1 = (p.batches || []).filter(b => rx.test(b.batchNo)).reduce((s, b) => s + Number(b.qty || 0), 0);
+    const s2 = (p.damagedBatches || []).filter(b => rx.test(b.batchNo)).reduce((s, b) => s + Number(b.qty || 0), 0);
+    const exp = [...(p.batches || []), ...(p.damagedBatches || [])].find(b => rx.test(b.batchNo))?.expiryDate || '';
+    stock.push({ item: p.name, manufacturer: p.manufacturer || '', expiry: exp, saleable: s1, expiryStock: s2 });
+  }
+  res.json({ batch, purchases: inRows, sales: outRows, returns: retRows, stock });
 }));
 
 module.exports = router;

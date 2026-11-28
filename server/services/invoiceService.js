@@ -9,6 +9,7 @@
  * hands the number back, so GST Rule 46 numbering stays gap-free.
  */
 const mongoose = require('mongoose');
+const { cashOrBankLedger } = require('../../agent/tallyXml');
 const { Store, Customer, Invoice, Counter, TallyLedgerMap, Product, VoucherEntry } = require('../models');
 const {
   calculateGstInvoice,
@@ -22,7 +23,7 @@ const {
 } = require('../../shared/gst');
 const { getProfile } = require('../../shared/industry');
 const { StockBatchJob, withStockRetry } = require('./stockService');
-const { httpError, documentDate } = require('../utils/http');
+const { httpError, documentDate, assertPeriodOpen } = require('../utils/http');
 const { recordAudit } = require('../middleware/rbac');
 const { releaseFromDoc, computeBalances } = require('./accountService');
 const { docPrefix } = require('../utils/docNumbers');
@@ -318,6 +319,7 @@ async function createInvoiceOnce(invoiceInput) {
 
   const { customer, details } = await resolveCustomer(store, invoiceInput);
   const invoiceDate = documentDate(date);
+  assertPeriodOpen(store, invoiceDate, 'This bill');
   const financialYear = getFinancialYear(invoiceDate);
 
   // 1. Plan stock in memory (throws on overselling / expired batch before anything is written)
@@ -351,7 +353,7 @@ async function createInvoiceOnce(invoiceInput) {
 
   const settledInSaleVoucher = details.walkIn && paymentStatus === 'paid' && mode !== 'credit';
   const tallyPartyLedger = settledInSaleVoucher
-    ? (mode === 'cash' ? (ledgerMap.cashLedger || 'Cash') : (ledgerMap.bankLedger || 'Bank Account'))
+    ? cashOrBankLedger(ledgerMap, mode) // cash, or that payment mode's bank ledger (UPI / card)
     : details.name;
 
   // 3. Number
@@ -428,6 +430,7 @@ async function createInvoiceOnce(invoiceInput) {
         narration: `Received at billing against ${invoiceNo}`,
         amount: paidAmount,
         linkedInvoiceId: invoice._id,
+        linkedDocNo: invoice.invoiceNo,
         tally: { status: 'pending', attempts: 0 }
       });
       vch.tally.remoteId = `crm-vch-${vch._id.toString()}`;
@@ -475,6 +478,7 @@ async function updateInvoiceOnce(id, updateInput, actor) {
 
   const store = await Store.findById(invoice.storeId);
   if (!store) throw httpError(404, 'Store not found');
+  assertPeriodOpen(store, [invoice.date, updateInput.date ? documentDate(updateInput.date) : null], `Bill ${invoice.invoiceNo}`);
   const profile = getProfile(store.businessType);
 
   if (updateInput.date) {
@@ -575,6 +579,8 @@ async function cancelInvoice(id, reason, actor, opts = {}) {
       throw httpError(400, 'This invoice has a sales return (credit note). Cancel is not allowed; return the remaining items instead.');
     }
     if (!String(reason || '').trim()) throw httpError(400, 'Please enter a reason for cancelling');
+    const store = await Store.findById(invoice.storeId);
+    assertPeriodOpen(store, invoice.date, `Bill ${invoice.invoiceNo}`);
 
     const job = new StockBatchJob({ storeId: invoice.storeId, actor, date: new Date(), reference: invoice.invoiceNo });
     for (const l of invoice.lines || []) {
@@ -595,8 +601,10 @@ async function cancelInvoice(id, reason, actor, opts = {}) {
     invoice.cancelReason = String(reason).trim();
     invoice.updatedBy = actor?.name || '';
     const wasSynced = Boolean(invoice.tally?.syncedAt) || invoice.tally?.status === 'synced';
-    invoice.tally.status = wasSynced ? 'pending' : 'skipped';
-    invoice.tally.action = wasSynced ? 'Cancel' : invoice.tally.action;
+    // Never reached Tally: skip it — or, if the store wants the full number series in Tally, create it there as Cancelled
+    const keepInTally = wasSynced || Boolean(store?.tallyKeepCancelled);
+    invoice.tally.status = keepInTally ? 'pending' : 'skipped';
+    invoice.tally.action = keepInTally ? 'Cancel' : invoice.tally.action;
     invoice.tally.error = '';
 
     await job.commit();

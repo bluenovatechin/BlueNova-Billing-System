@@ -5,6 +5,12 @@ const {
 } = require('../tallyXml');
 
 function sumXmlAmounts(xml) {
+  // only the ledger entries balance; bill references / batch / item allocations are detail inside an entry
+  xml = xml.replace(/<BILLALLOCATIONS\.LIST>[\s\S]*?<\/BILLALLOCATIONS\.LIST>/g, '')
+    .replace(/<ALLINVENTORYENTRIES\.LIST>[\s\S]*?<\/ALLINVENTORYENTRIES\.LIST>/g, (m) => {
+      const acc = m.match(/<ACCOUNTINGALLOCATIONS\.LIST>[\s\S]*?<\/ACCOUNTINGALLOCATIONS\.LIST>/);
+      return acc ? acc[0] : '';
+    });
   const amounts = [...xml.matchAll(/<AMOUNT>(-?[\d.]+)<\/AMOUNT>/g)].map(m => parseFloat(m[1]));
   return Math.round(amounts.reduce((a, b) => a + b, 0) * 100) / 100;
 }
@@ -116,7 +122,7 @@ describe('Extended Tally XML Builders (Purchase, Returns, Receipts, Payments, Ex
 
   test('cancelled purchase, credit note and receipt are sent as Cancel vouchers by REMOTEID', () => {
     const store = { tallyCompanyName: 'Test Co', state: 'Gujarat' };
-    const tally = (id) => ({ remoteId: id, status: 'pending', action: 'Cancel' });
+    const tally = (id) => ({ remoteId: id, status: 'pending', action: 'Cancel', syncedAt: new Date('2026-06-02') });
     const pur = buildPurchaseVoucherXml({ store, bill: { _id: 'p1', billNo: 'PUR/2026-27/0001', date: '2026-06-01', tally: tally('crm-pur-p1'), cancelReason: 'Duplicate' }, action: 'Cancel' });
     expect(pur).toContain('ACTION="Cancel"');
     expect(pur).toContain('REMOTEID="crm-pur-p1"');

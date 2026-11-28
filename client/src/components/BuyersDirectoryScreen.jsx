@@ -66,10 +66,10 @@ export default function BuyersDirectoryScreen({ store, profile, userRole, custom
   };
 
   const remove = async (c) => {
-    if (!window.confirm(`Delete ${c.name}? Old invoices keep their copy of the details.`)) return;
+    if (!window.confirm(t('Delete {name}? Customers with bills or payments are made inactive instead (records are kept).', { name: c.name }))) return;
     try {
-      await api.deleteCustomer(c._id);
-      toast.success('Customer deleted');
+      const r = await api.deleteCustomer(c._id);
+      toast.success(r?.deactivated ? r.message : t('Customer deleted'));
       onRefresh?.();
     } catch (err) {
       toast.error(err.message);
@@ -108,9 +108,13 @@ export default function BuyersDirectoryScreen({ store, profile, userRole, custom
             <tbody>
               {list.length === 0 && <Empty colSpan={9}>{t('No customers yet')}</Empty>}
               {tbl.pageRows.map(c => (
-                <tr key={c._id}>
+                <tr key={c._id} style={c.status === 'inactive' ? { opacity: 0.55 } : undefined}>
                   <td className="mono small">{c.buyerId || '—'}</td>
-                  <td className="strong">{c.name}</td>
+                  <td className="strong">{c.name}{c.status === 'inactive' && (
+                    <div className="small"><span className="ms-badge ms-badge-gray">{t('Inactive')}</span>{' '}
+                      <button type="button" className="link-btn" onClick={async () => { try { await api.updateCustomer(c._id, { status: 'active' }); toast.success(t('{name} is active again', { name: c.name })); onRefresh?.(); } catch (err) { toast.error(err.message); } }}>{t('Make active')}</button>
+                    </div>
+                  )}</td>
                   <td className="small">{c.area || '—'}</td>
                   <td className="small nowrap">{c.phone ? (
                     <span className="contact-links">

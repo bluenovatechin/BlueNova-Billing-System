@@ -3,7 +3,7 @@ const router = express.Router();
 const { Store, VoucherEntry, Invoice, PurchaseBill, Counter } = require('../models');
 const { getFinancialYear, formatInvoiceNumber, round2 } = require('../../shared/gst');
 const { requireRole, recordAudit } = require('../middleware/rbac');
-const { handle, httpError, documentDate, dateRangeFilter } = require('../utils/http');
+const { handle, httpError, documentDate, dateRangeFilter, assertPeriodOpen } = require('../utils/http');
 const { docPrefix, VOUCHER_TYPE } = require('../utils/docNumbers');
 const { allocateAmount, undoAllocations, findParty } = require('../services/accountService');
 
@@ -75,6 +75,7 @@ async function createVoucher(body, actor) {
   if (voucherType !== 'Expense' && !partyName) throw httpError(400, 'Party name is required');
 
   const vDate = documentDate(date);
+  assertPeriodOpen(store, vDate, 'This entry');
   const financialYear = getFinancialYear(vDate);
   const prefix = voucherType === 'Receipt' ? 'REC' : voucherType === 'Payment' ? 'PAY' : 'EXP';
   const counter = await Counter.findOneAndUpdate(
@@ -99,6 +100,7 @@ async function createVoucher(body, actor) {
     amount,
     linkedInvoiceId: invoice?._id,
     linkedPurchaseId: purchase?._id,
+    linkedDocNo: invoice?.invoiceNo || purchase?.billNo || '',
     tally: { status: 'pending', attempts: 0 }
   });
   entry.tally.remoteId = `crm-vch-${entry._id.toString()}`;
@@ -137,6 +139,7 @@ router.post('/:id/cancel', requireRole('owner'), handle(async (req, res) => {
   if (entry.isCancelled) throw httpError(400, 'This voucher is already cancelled');
   const reason = String(req.body?.reason || '').trim();
   if (!reason) throw httpError(400, 'Please enter a reason for cancelling');
+  assertPeriodOpen(await Store.findById(entry.storeId), entry.date, `Entry ${entry.voucherNo}`);
 
   const undo = async (Model, id, creditField) => {
     const doc = id && await Model.findById(id);

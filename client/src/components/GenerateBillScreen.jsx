@@ -354,8 +354,9 @@ export default function GenerateBillScreen({ store, profile, userRole, customers
   // ---------------------------------------------------------------- customer
   const custMatches = useMemo(() => {
     const q = custQuery.trim().toLowerCase();
-    if (!q) return customers.slice(0, 30);
-    return customers.filter(c => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    const live = customers.filter(c => c.status !== 'inactive');
+    if (!q) return live.slice(0, 30);
+    return live.filter(c => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
       || (c.gstin || '').toLowerCase().includes(q) || (c.area || '').toLowerCase().includes(q)).slice(0, 30);
   }, [customers, custQuery]);
 

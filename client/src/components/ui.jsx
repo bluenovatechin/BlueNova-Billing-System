@@ -156,19 +156,27 @@ export function datePreset(key, now = new Date()) {
     case 'lastMonth': return { from: d(y, m - 1, 1), to: d(y, m, 0) };
     case 'fy': return { from: d(fy, 3, 1), to: ymd(now) };
     case 'lastFy': return { from: d(fy - 1, 3, 1), to: d(fy, 2, 31) };
-    default: return null;
+    default: {
+      const m = /^fy:(\d{4})$/.exec(key || '');   // any older financial year, e.g. fy:2022 = 2022-23
+      return m ? { from: d(Number(m[1]), 3, 1), to: d(Number(m[1]) + 1, 2, 31) } : null;
+    }
   }
 }
 const PRESETS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month'], ['lastMonth', 'Last month'], ['fy', 'This financial year'], ['lastFy', 'Last financial year']];
 
 export function DateRange({ from, to, onChange }) {
   const t = useT();
-  const current = PRESETS.find(([k]) => { const p = datePreset(k); return p.from === from && p.to === to; })?.[0] || '';
+  // the last 6 financial years too (records must be kept for years; audits can ask for any of them)
+  const now = new Date();
+  const fyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const older = Array.from({ length: 5 }, (_, i) => fyStart - 2 - i).map(y => [`fy:${y}`, `FY ${y}-${String((y + 1) % 100).padStart(2, '0')}`]);
+  const all = [...PRESETS, ...older];
+  const current = all.find(([k]) => { const p = datePreset(k); return p && p.from === from && p.to === to; })?.[0] || '';
   return (
     <div className="date-range">
       <select className="form-input date-preset" value={current} onChange={e => { const p = datePreset(e.target.value); if (p) onChange(p); }} title={t('Quick dates')}>
         <option value="">{t('Quick dates…')}</option>
-        {PRESETS.map(([k, label]) => <option key={k} value={k}>{t(label)}</option>)}
+        {all.map(([k, label]) => <option key={k} value={k}>{k.startsWith('fy:') ? label : t(label)}</option>)}
       </select>
       <span>{t('From')}</span>
       <input type="date" className="form-input" value={from || ''} onChange={e => onChange({ from: e.target.value, to })} />

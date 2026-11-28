@@ -22,6 +22,7 @@ const voucherEntrySchema = new mongoose.Schema({
     amount: { type: Number, required: true }
   }],
   onAccount: { type: Number, default: 0 }, // part not yet adjusted against any bill (advance)
+  linkedDocNo: { type: String, default: '' }, // bill no. this money was taken with (Tally bill reference)
   ledgerName: { type: String, default: '', trim: true }, // For Expense: e.g. "Transport & Freight", "Cold Storage Power"
   paymentMode: {
     type: String,

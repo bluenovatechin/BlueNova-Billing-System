@@ -1808,3 +1808,12 @@ kbd {
 @media print {
   .help-tip, .help-warn { border: 1px solid #ccc; }
 }
+
+/* ---------------------------------------------------------------- audit tools / Tally options */
+.fy-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.chip.chip-on { border-color: var(--primary); background: var(--primary); color: #fff; }
+.tally-advanced { margin: 0.25rem 0 0.75rem; border: 1px dashed var(--border-subtle); border-radius: 10px; padding: 0.5rem 0.75rem; }
+.tally-advanced summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+.tally-options { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.25rem 0 0.85rem; }
+.tally-options .check-row { align-items: flex-start; }
+.tally-options .check-row input { margin-top: 3px; }

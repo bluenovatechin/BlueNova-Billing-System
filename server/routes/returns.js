@@ -4,7 +4,7 @@ const { Store, ReturnNote, Counter, Invoice, PurchaseBill } = require('../models
 const { calculateGstInvoice, getFinancialYear, formatInvoiceNumber, resolveStateCode, validateGSTIN, round2 } = require('../../shared/gst');
 const { StockBatchJob, withStockRetry } = require('../services/stockService');
 const { requireRole, recordAudit } = require('../middleware/rbac');
-const { handle, httpError, documentDate, dateRangeFilter } = require('../utils/http');
+const { handle, httpError, documentDate, dateRangeFilter, assertPeriodOpen } = require('../utils/http');
 const { docPrefix } = require('../utils/docNumbers');
 const { allocateAmount, undoAllocations, findParty } = require('../services/accountService');
 
@@ -84,6 +84,7 @@ async function createReturn(body, actor) {
   if (!store) throw httpError(404, 'Store not found');
 
   const noteDate = documentDate(date);
+  assertPeriodOpen(store, noteDate, 'This note');
   const financialYear = getFinancialYear(noteDate);
   const isCredit = noteType === 'credit_note';
   const isDebit = noteType === 'debit_note';
@@ -352,6 +353,7 @@ async function cancelReturn(id, reason, actor) {
   if (note.isCancelled) throw httpError(400, 'This note is already cancelled');
   if (!String(reason || '').trim()) throw httpError(400, 'Please enter a reason for cancelling');
   const store = await Store.findById(note.storeId);
+  assertPeriodOpen(store, note.date, `Note ${note.noteNo}`);
   const isCredit = note.noteType === 'credit_note';
   const job = new StockBatchJob({ storeId: note.storeId, actor, date: new Date(), reference: note.noteNo, allowNegative: Boolean(store?.allowNegativeStock) });
   for (const l of note.lines || []) {
@@ -376,8 +378,8 @@ async function cancelReturn(id, reason, actor) {
   const wasSynced = Boolean(note.tally?.syncedAt) || note.tally?.status === 'synced';
   if (note.noteType === 'expiry_writeoff') note.tally.status = 'skipped';
   else {
-    note.tally.status = wasSynced ? 'pending' : 'skipped';
-    note.tally.action = wasSynced ? 'Cancel' : note.tally.action;
+    note.tally.status = (wasSynced || store?.tallyKeepCancelled) ? 'pending' : 'skipped';
+    note.tally.action = (wasSynced || store?.tallyKeepCancelled) ? 'Cancel' : note.tally.action;
   }
   note.tally.error = '';
 
