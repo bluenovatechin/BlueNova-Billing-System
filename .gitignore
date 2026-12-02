@@ -1,10 +1,22 @@
 node_modules
 client/node_modules
 .env
+.env.*
+!.env.example
 *.log
+*.pem
+*.key
 dist/
 client/dist/
 backups/
+coverage/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Reference repo (local only, never push)
+MTSI/
 
 # AI handoff notes (private, local only)
 ai-handoff/

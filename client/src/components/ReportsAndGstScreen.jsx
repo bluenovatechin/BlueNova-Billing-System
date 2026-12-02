@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, ShieldAlert, TrendingUp, ShoppingCart, Download, Info, Archive, PackageSearch } from 'lucide-react';
+import { FileSpreadsheet, ShieldAlert, TrendingUp, ShoppingCart, Download, Info, Archive, PackageSearch, Wallet, Users } from 'lucide-react';
 import { AuditPackCard, BatchTrace } from './AuditTools';
 import { api } from '../api';
 import { useT } from '../prefs';
@@ -17,6 +17,8 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
   const [scheduleH, setScheduleH] = useState([]);
   const [margins, setMargins] = useState(null);
   const [reorder, setReorder] = useState(null);
+  const [collections, setCollections] = useState(null);
+  const [staffActivity, setStaffActivity] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -25,6 +27,8 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
       tab === 'gst' && api.getGstReport(store._id, from, to).then(r => alive && setGst(r)),
       tab === 'schedule-h' && api.getScheduleHReport(store._id, from, to).then(r => alive && setScheduleH(r)),
       tab === 'margins' && api.getMarginsReport(store._id, from, to).then(r => alive && setMargins(r)),
+      tab === 'collections' && api.getCollectionsReport(store._id, from, to).then(r => alive && setCollections(r)),
+      tab === 'staff' && api.getStaffActivityReport(store._id, from, to).then(r => alive && setStaffActivity(r)),
       tab === 'reorder' && api.getReorderReport(store._id).then(r => alive && setReorder(r))
     ].filter(Boolean);
     Promise.all(jobs).catch(err => toast.error(err.message));
@@ -71,6 +75,8 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
         <button className={`btn-action ${tab === 'gst' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('gst')}><FileSpreadsheet size={14} /> {t('GST Summary')}</button>
         {showScheduleH && <button className={`btn-action ${tab === 'schedule-h' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('schedule-h')}><ShieldAlert size={14} /> {t('Schedule H Register')}</button>}
         <button className={`btn-action ${tab === 'margins' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('margins')}><TrendingUp size={14} /> {t('Profit & Margins')}</button>
+        <button className={`btn-action ${tab === 'collections' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('collections')}><Wallet size={14} /> {t('Collections')}</button>
+        <button className={`btn-action ${tab === 'staff' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('staff')}><Users size={14} /> {t('Staff Activity')}</button>
         <button className={`btn-action ${tab === 'reorder' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('reorder')}><ShoppingCart size={14} /> {t('Reorder List')}</button>
         <button className={`btn-action ${tab === 'audit' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('audit')}><Archive size={14} /> {t('Audit pack')}</button>
         {profile.features.batch && <button className={`btn-action ${tab === 'trace' ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab('trace')}><PackageSearch size={14} /> {t('Batch trace')}</button>}
@@ -294,6 +300,68 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
                 </table>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'collections' && collections && (
+        <div>
+          <div className="kpi-grid" style={{ marginBottom: '1.25rem' }}>
+            <div className="kpi-card">
+              <span className="kpi-label">{t('Total Collected')}</span>
+              <div className="kpi-value num text-green">{inr(collections.total)}</div>
+            </div>
+            {Object.entries(collections.byMethod || {}).map(([m, val]) => (
+              <div key={m} className="kpi-card">
+                <span className="kpi-label" style={{ textTransform: 'uppercase' }}>{m}</span>
+                <div className="kpi-value num">{inr(val)}</div>
+              </div>
+            ))}
+          </div>
+          <div className="box-card">
+            <div className="table-responsive">
+              <table className="ms-table">
+                <thead><tr><th>{t('Date')}</th><th>{t('Reference')}</th><th>{t('Party')}</th><th>{t('Type')}</th><th>{t('Mode')}</th><th className="right">{t('Amount')}</th></tr></thead>
+                <tbody>
+                  {collections.rows.length === 0 && <Empty colSpan={6}>{t('No collections in this period')}</Empty>}
+                  {collections.rows.map((r, i) => (
+                    <tr key={i}>
+                      <td>{fmtDate(r.date)}</td>
+                      <td className="mono strong">{r.ref}</td>
+                      <td>{r.party}</td>
+                      <td>{r.kind}</td>
+                      <td><span className="ms-badge ms-badge-gray" style={{ textTransform: 'uppercase' }}>{r.method}</span></td>
+                      <td className="right strong num text-green">{inr(r.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'staff' && staffActivity && (
+        <div className="box-card">
+          <div className="box-card-header"><div className="box-card-title">{t('Staff Activity Summary')}</div></div>
+          <div className="table-responsive">
+            <table className="ms-table">
+              <thead><tr><th>{t('Staff / User')}</th><th>{t('Role')}</th><th className="right">{t('Bills')}</th><th className="right">{t('Cancelled')}</th><th className="right">{t('Returns')}</th><th className="right">{t('Sales Total')}</th><th className="right">{t('Collected')}</th></tr></thead>
+              <tbody>
+                {staffActivity.rows.length === 0 && <Empty colSpan={7}>{t('No staff activity in this period')}</Empty>}
+                {staffActivity.rows.map((r, i) => (
+                  <tr key={i}>
+                    <td className="strong">{r.name}</td>
+                    <td><span className="ms-badge ms-badge-blue" style={{ textTransform: 'uppercase' }}>{r.role}</span></td>
+                    <td className="right num">{r.bills}</td>
+                    <td className="right num text-red">{r.cancelled}</td>
+                    <td className="right num text-amber">{r.returnsCount}</td>
+                    <td className="right strong num">{inr(r.salesTotal)}</td>
+                    <td className="right strong num text-green">{inr(r.collected)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

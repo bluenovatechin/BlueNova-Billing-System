@@ -79,7 +79,7 @@ function storeForm(store) {
     appName: store.appName || '',
     docPrefixes: Object.fromEntries(DOC_TYPES.map(([k, , def]) => [k, store.docPrefixes?.[k] || def])),
     menuConfig: store.menuConfig || {},
-    billDefaults: { gstRate: store.billDefaults?.gstRate ?? '', unit: store.billDefaults?.unit || '', dueDays: store.billDefaults?.dueDays ?? 21, billMode: store.billDefaults?.billMode || 'Cash', printCopies: store.billDefaults?.printCopies || 1 },
+    billDefaults: { gstRate: store.billDefaults?.gstRate ?? '', unit: store.billDefaults?.unit || '', dueDays: store.billDefaults?.dueDays ?? 21, billMode: store.billDefaults?.billMode || 'Cash', printCopies: store.billDefaults?.printCopies || 1, staffMaxDiscountPercent: store.billDefaults?.staffMaxDiscountPercent ?? 100 },
     messageTemplates: { invoice: store.messageTemplates?.invoice || '', statement: store.messageTemplates?.statement || '', reminder: store.messageTemplates?.reminder || '' },
     customFields: { items: (store.customFields?.items || []).map(x => ({ ...x })), customers: (store.customFields?.customers || []).map(x => ({ ...x })) },
     invoiceConfig: {
@@ -212,7 +212,7 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
       const payload = {
         ...form,
         gstin: form.gstin.trim().toUpperCase(),
-        billDefaults: { ...form.billDefaults, gstRate: form.billDefaults.gstRate === '' ? null : Number(form.billDefaults.gstRate), dueDays: Number(form.billDefaults.dueDays || 0), printCopies: Number(form.billDefaults.printCopies || 1) },
+        billDefaults: { ...form.billDefaults, gstRate: form.billDefaults.gstRate === '' ? null : Number(form.billDefaults.gstRate), dueDays: Number(form.billDefaults.dueDays || 0), printCopies: Number(form.billDefaults.printCopies || 1), staffMaxDiscountPercent: Number(form.billDefaults.staffMaxDiscountPercent ?? 100) },
         customFields: { items: form.customFields.items.filter(x => x.label.trim()), customers: form.customFields.customers.filter(x => x.label.trim()) }
       };
       if (profileChanged && form.printFormat === store.printFormat) payload.printFormat = newProfile.defaults.printFormat;
@@ -730,6 +730,9 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                     <option value={2}>2 · {t('Original + Duplicate')}</option>
                     <option value={3}>3 · {t('Original + Duplicate + Triplicate')}</option>
                   </select>
+                </Field>
+                <Field label={t('Staff max discount %')} hint={t('100 = no limit')}>
+                  <input type="number" min="0" max="100" step="0.5" className="form-input" disabled={disabled} value={form.billDefaults.staffMaxDiscountPercent} onChange={e => set('billDefaults', { ...form.billDefaults, staffMaxDiscountPercent: e.target.value })} />
                 </Field>
               </div>
             </div>

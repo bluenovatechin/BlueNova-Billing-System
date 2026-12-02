@@ -343,3 +343,47 @@ export function CopyButton({ text, title = 'Copy', size = 13 }) {
     </button>
   );
 }
+
+// ------------------------------------------------------------------ MTSI Editorial UI helpers
+export function PageHead({ eyebrow, title, subtitle, actions }) {
+  return (
+    <div className="page-head">
+      <div>
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+        <h1 className="page-title">{title}</h1>
+        {subtitle && <p className="page-subtitle" style={{ marginBottom: 0 }}>{subtitle}</p>}
+      </div>
+      {actions && <div className="actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function Seg({ options, value, onChange, label }) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map(o => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonRows({ rows = 5, cols = 5 }) {
+  return (
+    <tbody>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r}>
+          {Array.from({ length: cols }, (__, c) => (
+            <td key={c}><span className="skeleton" style={{ width: c === 0 ? '70%' : '55%' }} /></td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+export function LockTag({ label = 'Owner' }) {
+  return <span className="lock-tag">{label}</span>;
+}

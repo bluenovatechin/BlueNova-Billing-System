@@ -48,6 +48,7 @@ const invoiceSchema = new mongoose.Schema({
     free: { type: Number, default: 0, min: 0 },
     mrp: { type: Number, default: 0 },
     rate: { type: Number, required: true, min: 0 }, // S. Rate
+    unitCost: { type: Number, default: 0, min: 0 }, // Snapshot of purchase cost at time of sale
     schemePercent: { type: Number, default: 0, min: 0, max: 100 },
     discountPercent: { type: Number, default: 0, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
@@ -110,6 +111,7 @@ const invoiceSchema = new mongoose.Schema({
   cancelledAt: { type: Date },
   cancelReason: { type: String, default: '', trim: true },
   createdBy: { type: String, default: '' },
+  createdByRole: { type: String, default: 'owner' },
   updatedBy: { type: String, default: '' }
 }, { timestamps: true });
 

@@ -76,7 +76,8 @@ const storeSchema = new mongoose.Schema({
     unit: { type: String, default: '' },
     dueDays: { type: Number, default: 21, min: 0, max: 365 },
     billMode: { type: String, enum: ['Cash', 'Credit'], default: 'Cash' },
-    printCopies: { type: Number, default: 1, min: 1, max: 3 }
+    printCopies: { type: Number, default: 1, min: 1, max: 3 },
+    staffMaxDiscountPercent: { type: Number, default: 100, min: 0, max: 100 }
   },
   // WhatsApp messages; {placeholders} are filled in when sending
   messageTemplates: {

@@ -3,6 +3,7 @@ import Sidebar, { MENU, menuFor, BottomNav } from './components/Sidebar';
 import TopHeader, { ShortcutsModal } from './components/TopHeader';
 import SetupWizard from './components/SetupWizard';
 import DashboardOverview from './components/DashboardOverview';
+import SalesmanHome from './components/SalesmanHome';
 import GenerateBillScreen from './components/GenerateBillScreen';
 import InvoiceList from './components/InvoiceList';
 import ItemsScreen from './components/ItemsScreen';
@@ -372,19 +373,31 @@ export default function App() {
           onOpenMenu={() => setMobileNav(true)}
           onOpenSearch={() => setSearchOpen(true)}
           onSwitchUser={(token) => { if (confirmLeave(t)) { setActiveTabRaw('dashboard'); signIn(token); } }}
+          alerts={products
+            .filter(p => p.status !== 'inactive' && Number(p.currentStock) <= Number(p.minStock || 0))
+            .map(p => ({ kind: 'warn', title: p.name, subtitle: `${t('Low stock')}: ${p.currentStock} ${p.unit} (${t('min')} ${p.minStock || 0})`, tab: 'medicines-db' }))}
+          onNavigate={setActiveTab}
         />
         <NetBanner onRetry={refreshAll} />
         <TrialBanner me={me} />
 
         <main className={`app-main ${activeTab === 'generate-bill' ? 'app-main-pos' : ''}`}>
-          {activeTab === 'dashboard' && (
+          {activeTab === 'dashboard' && (userRole === 'salesperson' ? (
+            <SalesmanHome
+              store={currentStore}
+              actorName={actorName}
+              dataVersion={dataVersion}
+              onNavigate={setActiveTab}
+              onPrintInvoice={setPrintingInvoice}
+            />
+          ) : (
             <DashboardOverview
               {...common}
               products={products}
               onNavigate={setActiveTab}
               onPrintInvoice={setPrintingInvoice}
             />
-          )}
+          ))}
 
           {activeTab === 'generate-bill' && (
             <GenerateBillScreen

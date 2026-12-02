@@ -261,6 +261,8 @@ export const api = {
   getGstReport: (storeId, from, to) => fetchJson(`/reports/gst?${qs({ storeId, from, to })}`),
   getScheduleHReport: (storeId, from, to) => fetchJson(`/reports/schedule-h?${qs({ storeId, from, to })}`),
   getMarginsReport: (storeId, from, to) => fetchJson(`/reports/margins?${qs({ storeId, from, to })}`),
+  getStaffActivityReport: (storeId, from, to) => fetchJson(`/reports/staff-activity?${qs({ storeId, from, to })}`),
+  getCollectionsReport: (storeId, from, to) => fetchJson(`/reports/collections?${qs({ storeId, from, to })}`),
   getReorderReport: (storeId) => fetchJson(`/reports/reorder?${qs({ storeId })}`),
 
   // System, sessions, PINs, staff, audit, backups

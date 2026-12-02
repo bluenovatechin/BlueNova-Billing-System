@@ -179,6 +179,16 @@ function takeStockForLines(job, prepared, info) {
     });
     const withBatch = allocations.filter(a => a.batchNo);
     const batchOf = (no) => (product.batches || []).find(b => String(b.batchNo).toUpperCase() === String(no).toUpperCase());
+    const variantCost = () => {
+      if (!line.variantLabel || !product.variants?.length) return 0;
+      const v = product.variants.find(x => [x.size, x.color].filter(Boolean).join(' / ').toLowerCase() === line.variantLabel.toLowerCase());
+      return Number(v?.purchaseRate || 0);
+    };
+    const costForBatch = (no) => {
+      const b = no && batchOf(no);
+      if (b && Number(b.purchaseRate) > 0) return Number(b.purchaseRate);
+      return variantCost() || Number(product.purchaseRate || 0);
+    };
 
     if (withBatch.length <= 1) {
       const a = withBatch[0];
@@ -189,6 +199,7 @@ function takeStockForLines(job, prepared, info) {
         const b = batchOf(a.batchNo);
         if (b && Number(b.mrp) > 0 && !(Number(line.mrp) > 0)) line.mrp = Number(b.mrp);
       }
+      line.unitCost = costForBatch(a?.batchNo || line.batchNo);
       out.push(line);
       continue;
     }
@@ -214,6 +225,7 @@ function takeStockForLines(job, prepared, info) {
         free: takeFree,
         batchNo: a.batchNo,
         expiryDate: a.expiryDate || '',
+        unitCost: costForBatch(a.batchNo),
         batchAllocations: [alloc]
       };
       if (b && Number(b.mrp) > 0) part.mrp = Number(b.mrp);
@@ -331,6 +343,18 @@ async function createInvoiceOnce(invoiceInput) {
     blockExpired: Boolean(profile.features.expiry)
   });
   const prepared = await prepareLines(store, invoiceInput.lines, { loadProduct: (id) => job.load(id) });
+
+  // Staff max discount cap (configured in Store Settings -> Bill Defaults)
+  const maxStaffDisc = Number(store.billDefaults?.staffMaxDiscountPercent ?? 100);
+  if (actor?.role === 'salesperson' && maxStaffDisc < 100) {
+    for (const { line } of prepared) {
+      const gross = Number(line.qty || 0) * Number(line.rate || 0);
+      const effPct = gross > 0 ? (Number(line.discount || 0) / gross) * 100 : Number(line.discountPercent || 0);
+      if (effPct > maxStaffDisc + 0.05) {
+        throw httpError(403, `Discount ${effPct.toFixed(1)}% on "${line.name}" exceeds the ${maxStaffDisc}% staff limit. Ask the Owner to apply higher discounts.`);
+      }
+    }
+  }
   const lines = takeStockForLines(job, prepared, { type: 'Sales Invoice', note: `Sold to ${details.name}` });
 
   // 2. GST
@@ -404,6 +428,7 @@ async function createInvoiceOnce(invoiceInput) {
       notes: invoiceInput.notes || '',
       isInterState: gst.isInterState,
       createdBy: actor?.name || '',
+      createdByRole: actor?.role || 'owner',
       tally: { status: 'pending', action: 'Create', attempts: 0 }
     });
     invoice.tally.remoteId = `crm-${invoice._id.toString()}`;

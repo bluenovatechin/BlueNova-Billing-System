@@ -270,6 +270,7 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
   const prodMap = new Map(products.map(p => [p._id.toString(), p]));
   // Real cost per unit (net of free goods and scheme/discount), falling back to the bill rate
   const unitCost = (line) => {
+    if (Number(line.unitCost) > 0) return Number(line.unitCost);
     const p = line.productId ? prodMap.get(line.productId.toString()) : null;
     return costOf(p, { batchNo: line.batchAllocations?.[0]?.batchNo || line.batchNo, variantLabel: line.variantLabel });
   };
@@ -509,6 +510,81 @@ router.get('/batch-trace', OWNER_CA, handle(async (req, res) => {
     stock.push({ item: p.name, manufacturer: p.manufacturer || '', expiry: exp, saleable: s1, expiryStock: s2 });
   }
   res.json({ batch, purchases: inRows, sales: outRows, returns: retRows, stock });
+}));
+
+// GET Staff Activity report (bills, collections, cancellations per staff member)
+router.get('/staff-activity', OWNER_CA, handle(async (req, res) => {
+  const filter = baseFilter(req);
+  const [invoices, vouchers, returns] = await Promise.all([
+    Invoice.find(filter),
+    VoucherEntry.find({ ...filter, voucherType: 'Receipt', isCancelled: { $ne: true } }),
+    ReturnNote.find({ ...filter, isCancelled: { $ne: true } })
+  ]);
+
+  const map = new Map();
+  const rowOf = (name, role) => {
+    const k = name || 'Owner';
+    if (!map.has(k)) map.set(k, { name: k, role: role || 'owner', bills: 0, cancelled: 0, salesTotal: 0, collected: 0, returnsCount: 0 });
+    return map.get(k);
+  };
+
+  for (const inv of invoices) {
+    const r = rowOf(inv.createdBy || 'Owner', inv.createdByRole);
+    if (inv.isCancelled) { r.cancelled += 1; continue; }
+    r.bills += 1;
+    r.salesTotal += Number(inv.totals?.grandTotal || 0);
+    const paid = Number(inv.paidAmount) > 0
+      ? Number(inv.paidAmount)
+      : (['cash', 'upi', 'card'].includes(inv.paymentMode) ? Number(inv.totals?.grandTotal || 0) : 0);
+    r.collected += paid;
+  }
+  for (const v of vouchers) {
+    if (v.linkedInvoiceId) continue; // instant/partial invoice receipts already counted above; count standalone receipts
+    const r = rowOf(v.createdBy || 'Owner', 'staff');
+    r.collected += Number(v.amount || 0);
+  }
+  for (const n of returns) {
+    const r = rowOf(n.createdBy || 'Owner', 'staff');
+    r.returnsCount += 1;
+  }
+
+  const rows = [...map.values()].map(r => ({
+    ...r,
+    salesTotal: round2(r.salesTotal),
+    collected: round2(r.collected)
+  })).sort((a, b) => b.salesTotal - a.salesTotal);
+
+  res.json({ rows });
+}));
+
+// GET Payment Collections breakdown by method & date
+router.get('/collections', OWNER_CA, handle(async (req, res) => {
+  const filter = baseFilter(req);
+  const [invoices, receipts] = await Promise.all([
+    Invoice.find({ ...filter, isCancelled: false }),
+    VoucherEntry.find({ ...filter, voucherType: 'Receipt', isCancelled: { $ne: true } })
+  ]);
+
+  const byMethod = {};
+  const rows = [];
+  for (const inv of invoices) {
+    const amt = Number(inv.paidAmount) > 0
+      ? Number(inv.paidAmount)
+      : (['cash', 'upi', 'card'].includes(inv.paymentMode) ? Number(inv.totals?.grandTotal || 0) : 0);
+    if (!(amt > 0)) continue;
+    const m = (inv.paymentMode || 'cash').toLowerCase();
+    byMethod[m] = round2((byMethod[m] || 0) + amt);
+    rows.push({ date: inv.date, ref: inv.invoiceNo, party: inv.customerName, method: m, amount: round2(amt), kind: 'Sale checkout' });
+  }
+  for (const r of receipts) {
+    if (r.linkedInvoiceId) continue;
+    const m = (r.paymentMode || 'cash').toLowerCase();
+    byMethod[m] = round2((byMethod[m] || 0) + Number(r.amount || 0));
+    rows.push({ date: r.date, ref: r.voucherNo, party: r.partyName, method: m, amount: round2(r.amount), kind: 'Receipt voucher' });
+  }
+  rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+  const total = round2(Object.values(byMethod).reduce((s, v) => s + v, 0));
+  res.json({ total, byMethod, rows });
 }));
 
 module.exports = router;

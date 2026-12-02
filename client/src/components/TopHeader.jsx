@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check, LogOut, KeyRound, ShieldCheck, Menu, Search, Users } from 'lucide-react';
+import { Building2, Sun, Moon, Lock, ChevronDown, UserCircle2, Type, Languages, Keyboard, Check, LogOut, KeyRound, ShieldCheck, Menu, Search, Users, Bell, AlertTriangle } from 'lucide-react';
 import { api, session } from '../api';
 import { Modal, toast, PasswordInput } from './ui';
 import { useT, usePrefs, TEXT_SIZES, LANGUAGES } from '../prefs';
@@ -9,7 +9,8 @@ const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Auditor'
 
 export default function TopHeader({
   store, stores, profile, agentStatus, userRole, actorName, onRoleChanged, onSwitchStore, onAddStore,
-  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu, onOpenSearch, onSwitchUser
+  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu, onOpenSearch, onSwitchUser,
+  alerts = [], onNavigate
 }) {
   const t = useT();
   const { lang, setLang, textSize, setTextSize } = usePrefs();
@@ -17,6 +18,9 @@ export default function TopHeader({
   const [showKeys, setShowKeys] = useState(false);
   // Switch user (shared counter PC): pick the person, they type THEIR OWN password
   const [switching, setSwitching] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [bellRead, setBellRead] = useState(false);
+  const bellRef = useRef(null);
   const [people, setPeople] = useState([]);
   const [pick, setPick] = useState(null);
   const [password, setPassword] = useState('');
@@ -25,11 +29,14 @@ export default function TopHeader({
   const menuRef = useRef(null);
 
   useEffect(() => {
-    if (!menuOpen) return undefined;
-    const close = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); };
+    if (!menuOpen && !bellOpen) return undefined;
+    const close = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+      if (bellRef.current && !bellRef.current.contains(e.target)) setBellOpen(false);
+    };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
-  }, [menuOpen]);
+  }, [menuOpen, bellOpen]);
 
   const openSwitch = async () => {
     setMenuOpen(false);
@@ -97,6 +104,60 @@ export default function TopHeader({
             <span className="status-dot" />{tallyText}
           </div>
           <span className="top-date">{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}</span>
+
+          <div ref={bellRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setBellOpen(o => !o)}
+              title={t('Stock & Expiry Alerts')}
+              aria-label={t('Alerts')}
+              style={{ position: 'relative' }}
+            >
+              <Bell size={18} />
+              {!bellRead && alerts.length > 0 && (
+                <span className="num" style={{
+                  position: 'absolute', top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9,
+                  background: 'var(--danger)', color: '#fff', fontSize: 10.5, fontWeight: 700,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px'
+                }}>
+                  {alerts.length > 99 ? '99+' : alerts.length}
+                </span>
+              )}
+            </button>
+            {bellOpen && (
+              <div className="bell-popover">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 8, borderBottom: '1px solid var(--border-light)', marginBottom: 6 }}>
+                  <strong style={{ fontSize: '0.88rem' }}>{t('Alerts')} ({alerts.length})</strong>
+                  {alerts.length > 0 && (
+                    <button type="button" className="link-btn" style={{ fontSize: '0.75rem' }} onClick={() => setBellRead(true)}>
+                      {t('Mark all read')}
+                    </button>
+                  )}
+                </div>
+                {alerts.length === 0 ? (
+                  <div className="small muted" style={{ padding: '0.75rem 0.25rem' }}>{t('No low-stock or expiry alerts.')}</div>
+                ) : (
+                  <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+                    {alerts.slice(0, 15).map((a, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="bell-item"
+                        onClick={() => { setBellOpen(false); onNavigate?.(a.tab || 'medicines-db'); }}
+                      >
+                        <AlertTriangle size={15} color={a.kind === 'danger' ? 'var(--danger)' : 'var(--warning)'} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.82rem' }}>{a.title}</div>
+                          <div className="small muted">{a.subtitle}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           <div ref={menuRef} style={{ position: 'relative' }}>
             <button type="button" className="user-btn" onClick={() => setMenuOpen(o => !o)}>

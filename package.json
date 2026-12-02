@@ -38,5 +38,11 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "jest": {
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/MTSI/"
+    ]
   }
 }
