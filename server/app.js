@@ -1,5 +1,8 @@
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
 
@@ -30,27 +33,91 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // Render / Vercel sit in front: real client IP for sign-in limits
 
-// Basic security headers
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
-  next();
+// Gzip/Brotli response compression for JSON & static assets
+app.use(compression());
+
+// Security headers & CSP (keeps inline styles, data/blob images for logos/QR/print, and local HTTP working)
+app.use(helmet({
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'"],
+      frameAncestors: ["'none'"],
+      upgradeInsecureRequests: null
+    }
+  }
+}));
+
+// Rate limiters (disabled during automated tests)
+const isTest = process.env.NODE_ENV === 'test';
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 400,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: { error: 'Too many requests, please slow down a moment.' }
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: { error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' }
 });
 
-// Allow Vercel / cross-origin frontend when CORS_ORIGIN is set (or allow all in cloud deployment)
+// Strip MongoDB operator keys ($gt, $where, etc.) from incoming payloads
+function stripMongoOps(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) {
+    for (const item of obj) stripMongoOps(item);
+    return;
+  }
+  for (const key of Object.keys(obj)) {
+    if (key.startsWith('$') || key.includes('.')) {
+      delete obj[key];
+    } else {
+      stripMongoOps(obj[key]);
+    }
+  }
+}
+
+// Allow Vercel / cross-origin frontend when CORS_ORIGIN is set (strict in production when configured)
 const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({
-  origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+  origin: (origin, cb) => {
+    if (!origin || allowedOrigins.length === 0) return cb(null, true);
+    if (allowedOrigins.includes(origin)) return cb(null, true);
+    return cb(new Error('Not allowed by CORS'));
+  },
   allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-name', 'x-session'],
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   exposedHeaders: ['Content-Disposition', 'X-Auth-Token']
 }));
 
-// Backup restore files can be large; every other request is limited to 20 MB.
+// Tight default JSON limit (2 MB); larger only where images, imports, or full backups are uploaded
 app.use('/api/system/backup/restore', express.json({ limit: '300mb' }));
-app.use(express.json({ limit: '20mb' }));
+app.use('/api/stores', express.json({ limit: '20mb' }));
+app.use('/api/data', express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '2mb' }));
+
+app.use((req, res, next) => {
+  stripMongoOps(req.body);
+  stripMongoOps(req.query);
+  stripMongoOps(req.params);
+  next();
+});
+
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter);
+app.use('/api/accounts/pin', authLimiter);
 
 // The Tally agent authenticates with its own token; it doesn't need a user role.
 app.use('/api/agent', agentRoutes);
@@ -89,19 +156,21 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: `Unknown API route: ${req.method} ${req.originalUrl}` });
 });
 
-// Serve the built React app
+// Serve the built React app (long-cache hashed /assets, never cache index.html)
 const clientDist = path.join(__dirname, '../client/dist');
-app.use(express.static(clientDist));
+app.use('/assets', express.static(path.join(clientDist, 'assets'), { maxAge: '1y', immutable: true }));
+app.use(express.static(clientDist, { maxAge: 0 }));
 app.use((req, res, next) => {
   if (req.method !== 'GET') return next();
   const index = path.join(clientDist, 'index.html');
   if (!fs.existsSync(index)) {
     return res.status(503).send('The app screens are not built yet. Run "npm run setup" (or "npm run build:client") in the BlueNova folder.');
   }
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(index);
 });
 
-// Generic error handler
+// Generic error handler (mask internal 500 details in production)
 app.use((err, req, res, next) => {
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ error: 'The data sent is too large' });
@@ -110,7 +179,9 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: 'Invalid JSON in request' });
   }
   console.error('Server Error:', err);
-  res.status(err.status || 500).json({ error: err.message || 'Internal Server Error' });
+  const status = err.status || 500;
+  const msg = status >= 500 && process.env.NODE_ENV === 'production' ? 'Internal Server Error' : (err.message || 'Internal Server Error');
+  res.status(status).json({ error: msg });
 });
 
 module.exports = app;

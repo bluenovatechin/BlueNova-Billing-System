@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import Sidebar, { MENU, menuFor, BottomNav } from './components/Sidebar';
 import TopHeader, { ShortcutsModal } from './components/TopHeader';
 import SetupWizard from './components/SetupWizard';
@@ -7,21 +7,22 @@ import SalesmanHome from './components/SalesmanHome';
 import GenerateBillScreen from './components/GenerateBillScreen';
 import InvoiceList from './components/InvoiceList';
 import ItemsScreen from './components/ItemsScreen';
-import StockRegisterScreen from './components/StockRegisterScreen';
-import BuyersDirectoryScreen from './components/BuyersDirectoryScreen';
-import SettingsAndBackupScreen from './components/SettingsAndBackupScreen';
-import PurchaseBillsScreen from './components/PurchaseBillsScreen';
-import ReturnsNotesScreen from './components/ReturnsNotesScreen';
-import PaymentsAndExpensesScreen from './components/PaymentsAndExpensesScreen';
-import ReportsAndGstScreen from './components/ReportsAndGstScreen';
-import SuppliersScreen from './components/SuppliersScreen';
 import { AuthScreen, ChangePasswordModal, AdminModal, clearResetFromUrl } from './components/AccountScreens';
-import ExpiryStockScreen from './components/ExpiryStockScreen';
-import PlatformAdminScreen from './components/PlatformAdminScreen';
-import HelpScreen from './components/HelpScreen';
 import { preloadStoreImages } from './components/StoreImg';
-import InvoicePrintModal from './components/InvoicePrintModal';
-import { ToastHost, Modal, toast } from './components/ui';
+import { ToastHost, Modal, toast, BlueNovaLoader } from './components/ui';
+
+const StockRegisterScreen = lazy(() => import('./components/StockRegisterScreen'));
+const BuyersDirectoryScreen = lazy(() => import('./components/BuyersDirectoryScreen'));
+const SettingsAndBackupScreen = lazy(() => import('./components/SettingsAndBackupScreen'));
+const PurchaseBillsScreen = lazy(() => import('./components/PurchaseBillsScreen'));
+const ReturnsNotesScreen = lazy(() => import('./components/ReturnsNotesScreen'));
+const PaymentsAndExpensesScreen = lazy(() => import('./components/PaymentsAndExpensesScreen'));
+const ReportsAndGstScreen = lazy(() => import('./components/ReportsAndGstScreen'));
+const SuppliersScreen = lazy(() => import('./components/SuppliersScreen'));
+const ExpiryStockScreen = lazy(() => import('./components/ExpiryStockScreen'));
+const PlatformAdminScreen = lazy(() => import('./components/PlatformAdminScreen'));
+const HelpScreen = lazy(() => import('./components/HelpScreen'));
+const InvoicePrintModal = lazy(() => import('./components/InvoicePrintModal'));
 import { NetBanner, SessionWatch, PullToRefresh, GlobalSearch, TrialBanner } from './components/Extras';
 import { confirmLeave } from './utils/uxState';
 import { api, session } from './api';
@@ -290,7 +291,7 @@ export default function App() {
 
   // ---------------------------------------------------------------- render
   if (loading) {
-    return <div className="setup-wrap muted loading-brand"><img src="/logo-mark.png" alt="" />{t('Loading BlueNova Billing…')}</div>;
+    return <BlueNovaLoader fullScreen size="lg" label={t('Loading BlueNova Billing…')} />;
   }
   if (suspended) {
     return (
@@ -397,6 +398,7 @@ export default function App() {
         <TrialBanner me={me} />
 
         <main className={`app-main ${activeTab === 'generate-bill' ? 'app-main-pos' : ''}`}>
+          <Suspense fallback={<div style={{ padding: '3rem 1rem', display: 'flex', justifyContent: 'center' }}><BlueNovaLoader size="md" label={t('Loading…')} /></div>}>
           {activeTab === 'dashboard' && (userRole === 'salesperson' ? (
             <SalesmanHome
               store={currentStore}
@@ -486,16 +488,19 @@ export default function App() {
               onStoresReload={loadStores}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
       {printingInvoice && (
-        <InvoicePrintModal
-          invoice={printingInvoice}
-          store={currentStore}
-          profile={profile}
-          onClose={() => setPrintingInvoice(null)}
-        />
+        <Suspense fallback={null}>
+          <InvoicePrintModal
+            invoice={printingInvoice}
+            store={currentStore}
+            profile={profile}
+            onClose={() => setPrintingInvoice(null)}
+          />
+        </Suspense>
       )}
 
       {showKeys && <ShortcutsModal userRole={userRole} profile={profile} store={currentStore} onClose={() => setShowKeys(false)} />}

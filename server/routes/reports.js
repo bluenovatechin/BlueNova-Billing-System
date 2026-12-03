@@ -29,7 +29,7 @@ function invoicePaid(inv) {
 router.get('/outstanding', OWNER_CA, handle(async (req, res) => {
   const { storeId } = req.query;
   if (!storeId) throw httpError(400, 'storeId is required');
-  const invoices = await Invoice.find({ storeId, isCancelled: false }).sort({ date: -1 });
+  const invoices = await Invoice.find({ storeId, isCancelled: false }).sort({ date: -1 }).lean();
   const now = new Date();
   const receivables = [];
   const aging = { current: 0, days30: 0, days60: 0, days90Plus: 0 };
@@ -238,9 +238,9 @@ router.get('/gst', OWNER_CA, handle(async (req, res) => {
 // GET Schedule H / H1 / X register (pharma)
 router.get('/schedule-h', OWNER_CA, handle(async (req, res) => {
   const filter = { ...baseFilter(req), isCancelled: false };
-  const products = await Product.find({ storeId: filter.storeId });
+  const products = await Product.find({ storeId: filter.storeId }).lean();
   const catMap = new Map(products.map(p => [p._id.toString(), p.drugCategory || '']));
-  const invoices = await Invoice.find(filter).sort({ date: -1 });
+  const invoices = await Invoice.find(filter).sort({ date: -1 }).lean();
   const rows = [];
   for (const inv of invoices) {
     for (const line of inv.lines || []) {
@@ -266,7 +266,7 @@ router.get('/schedule-h', OWNER_CA, handle(async (req, res) => {
 // GET Profit margin & free-scheme analysis (net of sales returns)
 router.get('/margins', OWNER_CA, handle(async (req, res) => {
   const filter = baseFilter(req);
-  const products = await Product.find({ storeId: filter.storeId });
+  const products = await Product.find({ storeId: filter.storeId }).lean();
   const prodMap = new Map(products.map(p => [p._id.toString(), p]));
   // Real cost per unit (net of free goods and scheme/discount), falling back to the bill rate
   const unitCost = (line) => {
@@ -276,10 +276,10 @@ router.get('/margins', OWNER_CA, handle(async (req, res) => {
   };
 
   const [invoices, creditNotes, writeOffs, expenses] = await Promise.all([
-    Invoice.find({ ...filter, isCancelled: false }),
-    ReturnNote.find({ ...filter, noteType: 'credit_note', isCancelled: { $ne: true } }),
-    ReturnNote.find({ ...filter, noteType: 'expiry_writeoff', isCancelled: { $ne: true } }),
-    VoucherEntry.find({ ...filter, voucherType: 'Expense', isCancelled: { $ne: true } })
+    Invoice.find({ ...filter, isCancelled: false }).lean(),
+    ReturnNote.find({ ...filter, noteType: 'credit_note', isCancelled: { $ne: true } }).lean(),
+    ReturnNote.find({ ...filter, noteType: 'expiry_writeoff', isCancelled: { $ne: true } }).lean(),
+    VoucherEntry.find({ ...filter, voucherType: 'Expense', isCancelled: { $ne: true } }).lean()
   ]);
   const itemStats = new Map();
   let grossRevenue = 0;
@@ -516,9 +516,9 @@ router.get('/batch-trace', OWNER_CA, handle(async (req, res) => {
 router.get('/staff-activity', OWNER_CA, handle(async (req, res) => {
   const filter = baseFilter(req);
   const [invoices, vouchers, returns] = await Promise.all([
-    Invoice.find(filter),
-    VoucherEntry.find({ ...filter, voucherType: 'Receipt', isCancelled: { $ne: true } }),
-    ReturnNote.find({ ...filter, isCancelled: { $ne: true } })
+    Invoice.find(filter).lean(),
+    VoucherEntry.find({ ...filter, voucherType: 'Receipt', isCancelled: { $ne: true } }).lean(),
+    ReturnNote.find({ ...filter, isCancelled: { $ne: true } }).lean()
   ]);
 
   const map = new Map();

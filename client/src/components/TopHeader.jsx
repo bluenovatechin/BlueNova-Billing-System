@@ -87,7 +87,7 @@ export default function TopHeader({
                 {userRole === 'owner' && <option value="__add">+ {t('Add another store')}…</option>}
               </select>
             ) : <span className="strong">{store.name}</span>}
-            <span className="ms-badge ms-badge-blue" style={{ fontSize: '0.68rem' }}>{t(profile.shortLabel)}</span>
+            <span className="ms-badge ms-badge-blue desktop-only" style={{ fontSize: '0.68rem', flexShrink: 0 }}>{t(profile.shortLabel)}</span>
           </div>
         </div>
 

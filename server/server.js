@@ -14,7 +14,10 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/store_
 
 async function start() {
   try {
-    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+    await mongoose.connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 8000,
+      maxPoolSize: Number(process.env.MONGO_POOL_SIZE || 25)
+    });
   } catch (err) {
     console.error('\nCould not connect to MongoDB:', err.message);
     console.error('Check that the "MongoDB" Windows service is running (services.msc) and MONGODB_URI in .env is correct.\n');
@@ -24,8 +27,6 @@ async function start() {
 
   // Make sure unique indexes exist (invoice numbers etc.)
   await Promise.all(Object.values(mongoose.models).map(m => m.createIndexes().catch(e => console.warn(`Index sync ${m.modelName}: ${e.message}`))));
-  // One-time: real cost per unit (free goods / scheme) for stock bought before it was recorded
-  await require('./services/costBackfill').backfillNetCost().catch(e => console.warn('Net cost backfill:', e.message));
 
   const server = app.listen(PORT, HOST, () => {
     console.log(`BlueNova Billing running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
@@ -40,7 +41,15 @@ async function start() {
     process.exit(1);
   });
 
-  scheduleDailyBackups();
+  // Run one-time cost backfill non-blocking after boot (skip in multi-instance cloud with SKIP_BOOT_BACKFILL=true)
+  if (process.env.SKIP_BOOT_BACKFILL !== 'true') {
+    require('./services/costBackfill').backfillNetCost().catch(e => console.warn('Net cost backfill:', e.message));
+  }
+
+  // Allow disabling local disk backup cron on multi-instance cloud servers (DISABLE_LOCAL_BACKUP_CRON=true)
+  if (process.env.DISABLE_LOCAL_BACKUP_CRON !== 'true') {
+    scheduleDailyBackups();
+  }
 
   const shutdown = async () => {
     server.close();

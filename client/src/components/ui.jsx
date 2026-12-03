@@ -387,3 +387,5 @@ export function SkeletonRows({ rows = 5, cols = 5 }) {
 export function LockTag({ label = 'Owner' }) {
   return <span className="lock-tag">{label}</span>;
 }
+
+export { default as BlueNovaLoader } from './BlueNovaLoader';
