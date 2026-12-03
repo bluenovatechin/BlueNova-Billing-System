@@ -80,6 +80,11 @@ function cleanInvoiceConfig(c) {
   if (out.dateFormat !== undefined && !DATE_FORMATS.includes(out.dateFormat)) throw httpError(400, 'Unknown date format');
   if (out.numberFormat !== undefined && !['indian', 'plain'].includes(out.numberFormat)) throw httpError(400, 'Unknown number format');
   if (out.fontFamily !== undefined && !FONTS.includes(out.fontFamily)) throw httpError(400, 'Choose a font from the list');
+  if (out.layoutPreset !== undefined && !['classic', 'modern', 'compact', 'bold'].includes(out.layoutPreset)) throw httpError(400, 'Unknown layout preset');
+  if (out.fontSize !== undefined && !['compact', 'normal', 'large'].includes(out.fontSize)) throw httpError(400, 'Unknown font size');
+  if (out.logoSize !== undefined && !['sm', 'md', 'lg'].includes(out.logoSize)) throw httpError(400, 'Unknown logo size');
+  if (out.logoAlign !== undefined && !['left', 'center', 'right'].includes(out.logoAlign)) throw httpError(400, 'Unknown logo alignment');
+  if (out.nonBillFooterNote !== undefined) out.nonBillFooterNote = short(out.nonBillFooterNote, 200);
   if (out.docTitles !== undefined) {
     const d = out.docTitles || {};
     out.docTitles = {};
@@ -158,7 +163,7 @@ function clean(body, current = null) {
     const c = d.customFields || {};
     d.customFields = { items: cleanCustomFieldList(c.items, 'items'), customers: cleanCustomFieldList(c.customers, 'customers') };
   }
-  if (d.printFormat !== undefined && !['pharma_a4', 'standard_a4', 'a5', 'thermal_80mm'].includes(d.printFormat)) throw httpError(400, 'Unknown print layout');
+  if (d.printFormat !== undefined && !['pharma_a4', 'standard_a4', 'a5', 'thermal_80mm', 'thermal_58mm'].includes(d.printFormat)) throw httpError(400, 'Unknown print layout');
   if (d.invoiceConfig !== undefined) d.invoiceConfig = cleanInvoiceConfig(d.invoiceConfig || {});
   if (d.themeColor !== undefined && !/^#[0-9a-f]{6}$/i.test(d.themeColor)) throw httpError(400, 'Colours must look like #1a2b3c');
   if (d.gstin) {

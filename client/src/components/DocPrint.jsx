@@ -151,7 +151,7 @@ export function DocPrint({ kind, doc, store, preview = false }) {
       {/* footer */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: '1.25rem', gap: '1rem' }}>
         <div style={{ color: '#475569', fontSize: '0.7rem' }}>
-          {extraFooter.map((x, i) => <div key={i}>{x}</div>)}
+          {cfg.nonBillFooterNote ? <div>{cfg.nonBillFooterNote}</div> : extraFooter.map((x, i) => <div key={i}>{x}</div>)}
           {store.jurisdiction && <div>{store.jurisdiction}</div>}
           {isVoucher && <div style={{ marginTop: '1.5rem' }}>{L(kind === 'receipt' ? "Payer's signature" : "Receiver's signature")}</div>}
         </div>

@@ -55,7 +55,7 @@ const storeSchema = new mongoose.Schema({
   creditLimitAction: { type: String, enum: ['warn', 'block'], default: 'warn' },
   printFormat: {
     type: String,
-    enum: ['pharma_a4', 'standard_a4', 'a5', 'thermal_80mm'],
+    enum: ['pharma_a4', 'standard_a4', 'a5', 'thermal_80mm', 'thermal_58mm'],
     default: 'pharma_a4'
   },
   logoUrl: { type: String, default: '' }, // /api/assets/<store>/logo?v=… (image kept in StoreAsset)
@@ -124,6 +124,16 @@ const storeSchema = new mongoose.Schema({
     numberFormat: { type: String, enum: ['indian', 'plain'], default: 'indian' },
     fontFamily: { type: String, default: 'Arial' },
     showUpiQr: { type: Boolean, default: true },
+    layoutPreset: { type: String, enum: ['classic', 'modern', 'compact', 'bold'], default: 'classic' },
+    fontSize: { type: String, enum: ['compact', 'normal', 'large'], default: 'normal' },
+    logoSize: { type: String, enum: ['sm', 'md', 'lg'], default: 'md' },
+    logoAlign: { type: String, enum: ['left', 'center', 'right'], default: 'left' },
+    showWatermark: { type: Boolean, default: false },
+    showPaidStamp: { type: Boolean, default: false },
+    showItemCount: { type: Boolean, default: true },
+    showMrpSavings: { type: Boolean, default: false },
+    thermalCompact: { type: Boolean, default: false },
+    nonBillFooterNote: { type: String, default: '' },
     // Title printed on each kind of document (empty = the standard title)
     docTitles: {
       credit_note: { type: String, default: '' },

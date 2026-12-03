@@ -119,3 +119,78 @@ export function whatsappUrl(phone, text) {
   const digits = String(phone || '').replace(/\D/g, '').slice(-10);
   return `https://wa.me/${digits.length === 10 ? `91${digits}` : ''}?text=${encodeURIComponent(text)}`;
 }
+
+export const DEFAULT_INVOICE_CONFIG = {
+  accentColor: '#0f172a',
+  headerBgColor: '#f8fafc',
+  tagline: '',
+  footerNote: 'Thank you for your business!',
+  termsText: 'Goods once sold will not be taken back.',
+  nonBillFooterNote: '',
+  showLogo: true,
+  showGstTable: true,
+  showAmountInWords: true,
+  showSignature: true,
+  showLicenseNumbers: true,
+  showBank: true,
+  showTerms: true,
+  showFooterNote: true,
+  showTime: true,
+  showCustomerSignature: true,
+  showPharmacist: true,
+  showUpiQr: true,
+  showWatermark: false,
+  showPaidStamp: false,
+  showItemCount: true,
+  showMrpSavings: false,
+  thermalCompact: false,
+  titleText: '',
+  extraFooter: '',
+  marginMm: 8,
+  fontFamily: 'Arial',
+  fontSize: 'normal',
+  layoutPreset: 'classic',
+  logoSize: 'md',
+  logoAlign: 'left',
+  printLanguage: 'en',
+  dateFormat: 'dd/mm/yyyy',
+  numberFormat: 'indian',
+  copyLabels: { original: 'Original Copy', duplicate: 'Duplicate Copy', triplicate: 'Triplicate Copy' },
+  docTitles: { credit_note: '', debit_note: '', receipt: '', payment: '', purchase: '', statement: '' },
+  columns: {}
+};
+
+export const PRINT_PRESETS = [
+  {
+    id: 'classic_gst',
+    name: 'Classic GST',
+    desc: 'Boxed grid & crisp dark ink',
+    patch: { layoutPreset: 'classic', accentColor: '#0f172a', headerBgColor: '#f8fafc', fontFamily: 'Arial', fontSize: 'normal', logoAlign: 'left' }
+  },
+  {
+    id: 'modern_minimal',
+    name: 'Modern Minimal',
+    desc: 'Cobalt accent & clean lines',
+    patch: { layoutPreset: 'modern', accentColor: '#2a56c6', headerBgColor: '#eef2ff', fontFamily: 'Segoe UI', fontSize: 'normal', logoAlign: 'left' }
+  },
+  {
+    id: 'compact_pharma',
+    name: 'Compact Pharma',
+    desc: 'Tight rows for 20+ items',
+    printFormat: 'pharma_a4',
+    patch: { layoutPreset: 'compact', accentColor: '#0f766e', headerBgColor: '#f0fdfa', fontFamily: 'Arial', fontSize: 'compact', logoAlign: 'left', marginMm: 6 }
+  },
+  {
+    id: 'bold_retail',
+    name: 'Bold Retail',
+    desc: 'Centered logo & strong header',
+    patch: { layoutPreset: 'bold', accentColor: '#1e1e1b', headerBgColor: '#eceae4', fontFamily: 'Segoe UI', fontSize: 'normal', logoAlign: 'center', logoSize: 'lg' }
+  },
+  {
+    id: 'thermal_clean',
+    name: 'Thermal Clean',
+    desc: 'Fast 80mm counter receipt',
+    printFormat: 'thermal_80mm',
+    patch: { layoutPreset: 'compact', accentColor: '#0f172a', headerBgColor: '#ffffff', fontFamily: 'Arial', fontSize: 'compact', thermalCompact: true }
+  }
+];

@@ -70,7 +70,15 @@ export default function App() {
   const [userRole, setUserRole] = useState(session.role);
   const [actorName, setActorName] = useState(session.name);
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('bluenova_theme') || '');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [density, setDensity] = useState(() => localStorage.getItem('bluenova_density') || 'comfortable');
+  const [sidebarCollapsed, setSidebarCollapsedState] = useState(() => localStorage.getItem('bluenova_sidebar_collapsed') === '1');
+  const setSidebarCollapsed = (v) => {
+    setSidebarCollapsedState(prev => {
+      const next = typeof v === 'function' ? v(prev) : Boolean(v);
+      localStorage.setItem('bluenova_sidebar_collapsed', next ? '1' : '0');
+      return next;
+    });
+  };
   const [mobileNav, setMobileNav] = useState(false); // phone: menu drawer open
   const [isNarrow, setIsNarrow] = useState(() => window.matchMedia('(max-width: 900px)').matches);
   useEffect(() => {
@@ -174,6 +182,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
   }, [effectiveTheme]);
+  useEffect(() => {
+    if (density === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+    else document.documentElement.removeAttribute('data-density');
+    localStorage.setItem('bluenova_density', density);
+  }, [density]);
   useEffect(() => {
     applyBrandColor(currentStore?.themeColor);
   }, [currentStore?.themeColor]);
@@ -366,6 +379,8 @@ export default function App() {
           onAddStore={() => setAddingStore(true)}
           themeMode={effectiveTheme}
           onToggleTheme={toggleTheme}
+          density={density}
+          onChangeDensity={setDensity}
           me={me}
           onSignOut={signOut}
           onChangePassword={() => setAccountModal('password')}

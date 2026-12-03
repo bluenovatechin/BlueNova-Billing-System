@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import StoreImg from './StoreImg';
-import { Save, Key, Download, Upload, Lock, Users, History, Trash2, Palette, Image as ImageIcon, HardDrive, Copy, AlertTriangle } from 'lucide-react';
+import { Save, Key, Download, Upload, Lock, Users, History, Trash2, Palette, Image as ImageIcon, HardDrive, Copy, AlertTriangle, Printer, RotateCcw } from 'lucide-react';
 import { api, session } from '../api';
 import { useT } from '../prefs';
 import { BUSINESS_TYPES, STATES, stateByName, getProfile } from '../utils/industry';
 import { fmtDateTime } from '../utils/format';
-import { Field, Empty, toast, PasswordInput, CopyButton, HelpLink } from './ui';
+import { Field, Empty, toast, PasswordInput, CopyButton, HelpLink, Seg } from './ui';
 import { PrintDocument, PRINT_COLUMNS, sampleInvoice } from './InvoicePrintModal';
 import { MENU } from './Sidebar';
 import { TeamCard } from './AccountScreens';
 import { DateRange as RangePicker, datePreset } from './ui';
 import { DocPrint } from './DocPrint';
-import { DATE_FORMATS, NUMBER_FORMATS, FONTS, TEMPLATE_FIELDS, DEFAULT_TEMPLATES, fillTemplate } from '../utils/printFormat';
+import ImagePrepModal from './ImagePrepModal';
+import { DATE_FORMATS, NUMBER_FORMATS, FONTS, TEMPLATE_FIELDS, DEFAULT_TEMPLATES, fillTemplate, DEFAULT_INVOICE_CONFIG, PRINT_PRESETS } from '../utils/printFormat';
 import { GST_RATES } from '../utils/industry';
 
 const DOC_TITLE_KINDS = [['credit_note', 'Credit Note'], ['debit_note', 'Debit Note'], ['receipt', 'Receipt'], ['payment', 'Payment Voucher'], ['purchase', 'Purchase Bill'], ['statement', 'Account Statement']];
@@ -41,7 +42,8 @@ const SHOW_HIDE = [
   ['showLogo', 'Logo'], ['showLicenseNumbers', 'Licence numbers'], ['showGstTable', 'GST rate table'], ['showAmountInWords', 'Amount in words'],
   ['showBank', 'Bank details'], ['showTerms', 'Terms'], ['showFooterNote', 'Footer message'], ['showTime', 'Time of bill'],
   ['showSignature', 'Authorised signatory'], ['showCustomerSignature', 'Customer signature line'], ['showPharmacist', 'Pharmacist name'],
-  ['showUpiQr', 'UPI QR code to pay']
+  ['showUpiQr', 'UPI QR code to pay'], ['showItemCount', 'Item & qty count'], ['showMrpSavings', 'MRP savings line'],
+  ['showWatermark', 'Logo watermark'], ['showPaidStamp', 'PAID stamp when settled']
 ];
 const IMAGES = [['logo', 'Logo'], ['signature', 'Signature'], ['stamp', 'Stamp / seal']];
 
@@ -83,14 +85,12 @@ function storeForm(store) {
     messageTemplates: { invoice: store.messageTemplates?.invoice || '', statement: store.messageTemplates?.statement || '', reminder: store.messageTemplates?.reminder || '' },
     customFields: { items: (store.customFields?.items || []).map(x => ({ ...x })), customers: (store.customFields?.customers || []).map(x => ({ ...x })) },
     invoiceConfig: {
-      accentColor: '#0f172a', headerBgColor: '#f8fafc', tagline: '', footerNote: 'Thank you for your business!', termsText: 'Goods once sold will not be taken back.',
-      showLogo: true, showGstTable: true, showAmountInWords: true, showSignature: true, showLicenseNumbers: true,
-      showBank: true, showTerms: true, showFooterNote: true, showTime: true, showCustomerSignature: true, showPharmacist: true,
-      titleText: '', extraFooter: '', marginMm: 8, signatureUrl: '', stampUrl: '', columns: {},
-      printLanguage: 'en', dateFormat: 'dd/mm/yyyy', numberFormat: 'indian', fontFamily: 'Arial', showUpiQr: true,
-      docTitles: { credit_note: '', debit_note: '', receipt: '', payment: '', purchase: '', statement: '' },
+      ...DEFAULT_INVOICE_CONFIG,
+      signatureUrl: '',
+      stampUrl: '',
       ...(store.invoiceConfig || {}),
-      copyLabels: { original: 'Original Copy', duplicate: 'Duplicate Copy', triplicate: 'Triplicate Copy', ...(store.invoiceConfig?.copyLabels || {}) }
+      copyLabels: { ...DEFAULT_INVOICE_CONFIG.copyLabels, ...(store.invoiceConfig?.copyLabels || {}) },
+      docTitles: { ...DEFAULT_INVOICE_CONFIG.docTitles, ...(store.invoiceConfig?.docTitles || {}) }
     }
   };
 }
@@ -120,8 +120,37 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
 
   useEffect(() => { setForm(storeForm(store)); }, [store._id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [previewFormat, setPreviewFormat] = useState(store.printFormat || 'standard_a4');
+  const [designSubTab, setDesignSubTab] = useState('brand');
+  const [prepImage, setPrepImage] = useState(null); // { kind, file }
   const colLayout = previewFormat === 'a5' ? 'standard_a4' : previewFormat;
   const sample = React.useMemo(() => sampleInvoice(store, getProfile(store.businessType)), [store._id, store.businessType]);
+  const applyPreset = (preset) => {
+    setForm(f => ({
+      ...f,
+      ...(preset.printFormat ? { printFormat: preset.printFormat } : {}),
+      invoiceConfig: { ...f.invoiceConfig, ...preset.patch }
+    }));
+    if (preset.printFormat) setPreviewFormat(preset.printFormat);
+    toast.success(t('Preset applied — click Save design to keep it'));
+  };
+  const resetDesign = () => {
+    if (!window.confirm(t('Reset colours, font, texts and print toggles back to defaults? (Your uploaded logo, signature and stamp will be kept.)'))) return;
+    setForm(f => ({
+      ...f,
+      themeColor: '#2563eb',
+      themeMode: 'light',
+      invoiceConfig: {
+        ...DEFAULT_INVOICE_CONFIG,
+        signatureUrl: f.invoiceConfig.signatureUrl,
+        stampUrl: f.invoiceConfig.stampUrl
+      }
+    }));
+  };
+  const onEditPreviewPart = (part) => {
+    const map = { logo: 'brand', signature: 'brand', title: 'style', copies: 'texts', tagline: 'texts', terms: 'texts', footer: 'texts' };
+    setDesignSubTab(map[part] || 'brand');
+    setTimeout(() => document.getElementById(`design-field-${part}`)?.focus(), 60);
+  };
 
   useEffect(() => {
     api.getLedgerMap(store._id).then(setLedgerMap).catch(() => {});
@@ -144,22 +173,21 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
   const setMenu = (id, patch) => setForm(f => ({ ...f, menuConfig: { ...(f.menuConfig || {}), [id]: { label: '', hidden: false, ...(f.menuConfig?.[id] || {}), ...patch } } }));
 
   // Images are saved at once (not with the Save button); only the image fields of the form change
+  const uploadDataUrl = async (kind, dataUrl) => {
+    try {
+      const updated = await api.uploadStoreImage(store._id, kind, dataUrl);
+      setForm(f => ({ ...f, logoUrl: updated.logoUrl, invoiceConfig: { ...f.invoiceConfig, signatureUrl: updated.invoiceConfig?.signatureUrl || '', stampUrl: updated.invoiceConfig?.stampUrl || '' } }));
+      onStoreUpdated(updated);
+      toast.success(t('Image saved'));
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
   const uploadImage = (kind, file) => {
     if (!file) return;
-    if (file.size > 1024 * 1024) return toast.error(t('Please choose an image under 1 MB'));
+    if (file.size > 2 * 1024 * 1024) return toast.error(t('Please choose an image under 2 MB'));
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.error(t('Choose a PNG, JPG or WEBP image'));
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const updated = await api.uploadStoreImage(store._id, kind, String(reader.result || ''));
-        setForm(f => ({ ...f, logoUrl: updated.logoUrl, invoiceConfig: { ...f.invoiceConfig, signatureUrl: updated.invoiceConfig?.signatureUrl || '', stampUrl: updated.invoiceConfig?.stampUrl || '' } }));
-        onStoreUpdated(updated);
-        toast.success(t('Image saved'));
-      } catch (err) {
-        toast.error(err.message);
-      }
-    };
-    reader.readAsDataURL(file);
+    setPrepImage({ kind, file });
   };
   const removeImage = async (kind) => {
     try {
@@ -304,13 +332,26 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
   const tabs = isOwner ? TABS : ['Tally & CA', 'Backup & Audit Log'];
   const disabled = !isOwner;
 
+  const canQuickSave = isOwner && ['Store Details', 'Design & Branding', 'Defaults & Messages'].includes(tab);
+
   return (
     <div>
-      <h1 className="page-title">Settings & Backup</h1>
-      <p className="page-subtitle">{store.name}{!isOwner && ' · read-only for your role (Tally ledger names can be edited)'}</p>
+      <div className="settings-sticky-head">
+        <div className="settings-head-row">
+          <div>
+            <h1 className="page-title" style={{ marginBottom: 2 }}>{t('Settings & Backup')}</h1>
+            <p className="page-subtitle" style={{ marginBottom: 0 }}>{store.name}{!isOwner && ` · ${t('read-only for your role (Tally ledger names can be edited)')}`}</p>
+          </div>
+          {canQuickSave && (
+            <button type="button" className="btn-action btn-blue btn-sm" disabled={saving} onClick={saveStore}>
+              <Save size={14} /> {saving ? t('Saving…') : t('Save changes')}
+            </button>
+          )}
+        </div>
 
-      <div className="tabs">
-        {tabs.map(x => <button key={x} className={`btn-action ${tab === x ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab(x)}>{t(x)}</button>)}
+        <div className="tabs" style={{ marginBottom: 0, marginTop: '0.65rem' }}>
+          {tabs.map(x => <button key={x} type="button" className={`btn-action ${tab === x ? 'btn-blue' : 'btn-light'}`} onClick={() => setTab(x)}>{t(x)}</button>)}
+        </div>
       </div>
 
       {tab === 'Store Details' && isOwner && <LockBooksCard store={store} onStoreUpdated={onStoreUpdated} />}
@@ -406,7 +447,9 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                   <select className="form-input" disabled={disabled} value={form.printFormat} onChange={e => set('printFormat', e.target.value)}>
                     {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4 (Form 20-B/21-B)')}</option>}
                     <option value="standard_a4">{t('GST invoice A4')}</option>
+                    <option value="a5">{t('GST invoice A5 (half page)')}</option>
                     <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
+                    <option value="thermal_58mm">{t('Thermal receipt 58mm')}</option>
                   </select>
                 </Field>
                 <Field label={t('When stock is not enough')}>
@@ -478,182 +521,265 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
       )}
 
       {tab === 'Design & Branding' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.1fr)', gap: '1.25rem', alignItems: 'start' }}>
+        <div className="design-grid">
           <div>
-            <div className="box-card">
-              <div className="box-card-header"><div className="box-card-title"><Palette size={15} style={{ verticalAlign: 'middle' }} /> {t('Brand')}</div></div>
-              <div className="box-card-body">
-                <div className="form-grid g3">
-                  <Field label={t('App name')} hint={t('Shown in the menu and browser tab')}><input className="form-input" maxLength={30} value={form.appName} placeholder="BlueNova" onChange={e => set('appName', e.target.value)} /></Field>
-                  <Field label={t('App colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.themeColor} onChange={e => set('themeColor', e.target.value)} /></Field>
-                  <Field label={t('Default theme')}>
-                    <select className="form-input" value={form.themeMode} onChange={e => set('themeMode', e.target.value)}>
-                      <option value="light">{t('Light')}</option>
-                      <option value="dark">{t('Dark')}</option>
-                    </select>
-                  </Field>
-                </div>
-                <div className="form-grid g3" style={{ marginTop: '0.5rem' }}>
-                  {IMAGES.map(([kind, label]) => (
-                    <div key={kind}>
-                      <div className="form-label">{t(label)}</div>
-                      <div style={{ height: 64, border: '1px dashed var(--border-subtle)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', marginBottom: 6 }}>
-                        {imageOf(kind) ? <StoreImg src={imageOf(kind)} alt="" style={{ maxHeight: 56, maxWidth: '90%', objectFit: 'contain' }} /> : <span className="small muted">{t('None')}</span>}
-                      </div>
-                      <div className="toolbar-group">
-                        <label className="btn-action btn-light btn-sm" style={{ cursor: 'pointer' }}>
-                          <ImageIcon size={13} /> {imageOf(kind) ? t('Change') : t('Upload')}
-                          <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={e => { uploadImage(kind, e.target.files?.[0]); e.target.value = ''; }} />
-                        </label>
-                        {imageOf(kind) && <button type="button" className="btn-action btn-clear btn-sm" onClick={() => removeImage(kind)}>{t('Remove')}</button>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="form-hint">{t('PNG, JPG or WEBP under 1 MB. Images are saved at once. Signature and stamp print above "Authorised Signatory"; a PNG with a transparent background looks best.')}</div>
-              </div>
+            {/* Top toolbar: sub-tabs + quick actions */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+              <Seg
+                value={designSubTab}
+                onChange={(v) => setDesignSubTab(v || 'brand')}
+                options={[
+                  { value: 'brand', label: t('1. Brand & Images') },
+                  { value: 'style', label: t('2. Style & Paper') },
+                  { value: 'texts', label: t('3. Texts & Columns') },
+                  { value: 'docs', label: t('4. Docs & Menu') }
+                ]}
+              />
+              <button type="button" className="btn-action btn-light btn-sm" onClick={resetDesign} title={t('Reset design to defaults')}>
+                <RotateCcw size={13} /> {t('Reset')}
+              </button>
             </div>
 
-            <div className="box-card">
-              <div className="box-card-header"><div className="box-card-title">{t('Bill layout')}</div></div>
-              <div className="box-card-body">
-                <div className="form-grid g3">
-                  <Field label={t('Default print layout')}>
-                    <select className="form-input" value={form.printFormat} onChange={e => { set('printFormat', e.target.value); setPreviewFormat(e.target.value); }}>
-                      {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4 (Form 20-B/21-B)')}</option>}
-                      <option value="standard_a4">{t('GST invoice A4')}</option>
-                      <option value="a5">{t('GST invoice A5 (half page)')}</option>
-                      <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
-                    </select>
-                  </Field>
-                  <Field label={t('Title on the bill')}><input className="form-input" maxLength={40} value={form.invoiceConfig.titleText} placeholder={form.gstin ? 'Tax Invoice' : 'Bill of Supply'} onChange={e => setCfg('titleText', e.target.value)} /></Field>
-                  <Field label={t('Page margin (mm)')}><input type="number" min="3" max="20" className="form-input" value={form.invoiceConfig.marginMm} onChange={e => setCfg('marginMm', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
-                  <Field label={t('Font')}>
-                    <select className="form-input" value={form.invoiceConfig.fontFamily} onChange={e => setCfg('fontFamily', e.target.value)}>
-                      {FONTS.map(fn => <option key={fn} value={fn} style={{ fontFamily: fn }}>{fn}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={t('Print language')} hint={t('Amount in words stays in English')}>
-                    <select className="form-input" value={form.invoiceConfig.printLanguage} onChange={e => setCfg('printLanguage', e.target.value)}>
-                      <option value="en">English</option>
-                      <option value="gu">ગુજરાતી (Gujarati)</option>
-                    </select>
-                  </Field>
-                  <Field label={t('Date format')}>
-                    <select className="form-input" value={form.invoiceConfig.dateFormat} onChange={e => setCfg('dateFormat', e.target.value)}>
-                      {DATE_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={t('Amounts')}>
-                    <select className="form-input" value={form.invoiceConfig.numberFormat} onChange={e => setCfg('numberFormat', e.target.value)}>
-                      {NUMBER_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={t('Accent colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.accentColor} onChange={e => setCfg('accentColor', e.target.value)} /></Field>
-                  <Field label={t('Table header colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.headerBgColor} onChange={e => setCfg('headerBgColor', e.target.value)} /></Field>
-                </div>
-                <div className="form-grid g3">
-                  {['original', 'duplicate', 'triplicate'].map(k => (
-                    <Field key={k} label={t({ original: 'Copy 1 name', duplicate: 'Copy 2 name', triplicate: 'Copy 3 name' }[k])}>
-                      <input className="form-input" maxLength={40} value={form.invoiceConfig.copyLabels?.[k] || ''} onChange={e => setCfg('copyLabels', { ...form.invoiceConfig.copyLabels, [k]: e.target.value })} />
-                    </Field>
-                  ))}
-                </div>
-                <div className="form-label">{t('Show on the bill')}</div>
-                <div className="form-grid g3" style={{ fontSize: '0.82rem', gap: '0.35rem 1rem' }}>
-                  {SHOW_HIDE.filter(([k]) => k !== 'showPharmacist' || newProfile.features.pharmacist).map(([k, l]) => (
-                    <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={form.invoiceConfig[k] !== false} onChange={e => setCfg(k, e.target.checked)} /> {t(l)}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="box-card">
-              <div className="box-card-header"><div className="box-card-title">{t('Texts on the bill')}</div></div>
-              <div className="box-card-body">
-                <div className="form-grid g2">
-                  <Field label={t('Tagline under store name')}><input className="form-input" maxLength={200} value={form.invoiceConfig.tagline} onChange={e => setCfg('tagline', e.target.value)} /></Field>
-                  <Field label={t('Footer message')}><input className="form-input" maxLength={200} value={form.invoiceConfig.footerNote} onChange={e => setCfg('footerNote', e.target.value)} /></Field>
-                  <Field label={t('Terms & conditions')}><input className="form-input" maxLength={200} value={form.invoiceConfig.termsText} onChange={e => setCfg('termsText', e.target.value)} /></Field>
-                  <Field label={t('Jurisdiction line')}><input className="form-input" maxLength={120} value={form.jurisdiction} placeholder="Subject to Ahmedabad Jurisdiction" onChange={e => set('jurisdiction', e.target.value)} /></Field>
-                </div>
-                <Field label={t('Extra lines at the bottom')} hint={t('One line each, e.g. bank account for NEFT, return policy')}>
-                  <textarea className="form-input" rows={2} maxLength={500} value={form.invoiceConfig.extraFooter} onChange={e => setCfg('extraFooter', e.target.value)} />
-                </Field>
-              </div>
-            </div>
-
-            <div className="box-card">
-              <div className="box-card-header"><div className="box-card-title">{t('Titles of other documents')}</div></div>
-              <div className="box-card-body">
-                <div className="form-grid g3">
-                  {DOC_TITLE_KINDS.map(([k, def]) => (
-                    <Field key={k} label={t(def)}>
-                      <input className="form-input" maxLength={40} value={form.invoiceConfig.docTitles?.[k] || ''} placeholder={def} onChange={e => setCfg('docTitles', { ...form.invoiceConfig.docTitles, [k]: e.target.value })} />
-                    </Field>
-                  ))}
-                </div>
-                <div className="form-hint">{t('Notes, receipts, payments and purchase prints use the same logo, colours, font, signature and texts as bills.')}</div>
-              </div>
-            </div>
-
-            {PRINT_COLUMNS[previewFormat === 'a5' ? 'standard_a4' : previewFormat] && (
+            {designSubTab === 'brand' && (
               <div className="box-card">
-                <div className="box-card-header">
-                  <div className="box-card-title">{t('Columns')} · {previewFormat === 'pharma_a4' ? t('Pharma A4') : t('GST invoice A4 / A5')}</div>
-                  <button type="button" className="link-btn" onClick={() => setCfg('columns', { ...(form.invoiceConfig.columns || {}), [colLayout]: {} })}>{t('Reset')}</button>
+                <div className="box-card-header"><div className="box-card-title"><Palette size={15} style={{ verticalAlign: 'middle' }} /> {t('Brand & Images')}</div></div>
+                <div className="box-card-body">
+                  <div className="form-grid g3">
+                    <Field label={t('App name')} hint={t('Shown in the menu and browser tab')}><input className="form-input" maxLength={30} value={form.appName} placeholder="BlueNova" onChange={e => set('appName', e.target.value)} /></Field>
+                    <Field label={t('App colour')} hint={t('Drives buttons & active highlights')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.themeColor} onChange={e => set('themeColor', e.target.value)} /></Field>
+                    <Field label={t('Default theme')}>
+                      <select className="form-input" value={form.themeMode} onChange={e => set('themeMode', e.target.value)}>
+                        <option value="light">{t('Light')}</option>
+                        <option value="dark">{t('Dark')}</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="form-grid g3" style={{ marginTop: '0.5rem' }}>
+                    {IMAGES.map(([kind, label]) => (
+                      <div key={kind}>
+                        <div className="form-label">{t(label)}</div>
+                        <div style={{ height: 64, border: '1px dashed var(--border-subtle)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', marginBottom: 6 }}>
+                          {imageOf(kind) ? <StoreImg src={imageOf(kind)} alt="" style={{ maxHeight: 56, maxWidth: '90%', objectFit: 'contain' }} /> : <span className="small muted">{t('None')}</span>}
+                        </div>
+                        <div className="toolbar-group">
+                          <label id={kind === 'logo' ? 'design-field-logo' : kind === 'signature' ? 'design-field-signature' : undefined} className="btn-action btn-light btn-sm" style={{ cursor: 'pointer' }}>
+                            <ImageIcon size={13} /> {imageOf(kind) ? t('Change') : t('Upload')}
+                            <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={e => { uploadImage(kind, e.target.files?.[0]); e.target.value = ''; }} />
+                          </label>
+                          {imageOf(kind) && <button type="button" className="btn-action btn-clear btn-sm" onClick={() => removeImage(kind)}>{t('Remove')}</button>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="form-grid g2" style={{ marginTop: '0.75rem' }}>
+                    <Field label={t('Logo size on bill')}>
+                      <select className="form-input" value={form.invoiceConfig.logoSize || 'md'} onChange={e => setCfg('logoSize', e.target.value)}>
+                        <option value="sm">{t('Small')}</option>
+                        <option value="md">{t('Medium')}</option>
+                        <option value="lg">{t('Large')}</option>
+                      </select>
+                    </Field>
+                    <Field label={t('Header & logo alignment')}>
+                      <select className="form-input" value={form.invoiceConfig.logoAlign || 'left'} onChange={e => setCfg('logoAlign', e.target.value)}>
+                        <option value="left">{t('Logo Left')}</option>
+                        <option value="center">{t('Centered Header')}</option>
+                        <option value="right">{t('Logo Right')}</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="form-hint">{t('Uploading lets you trim edges and clean white/grey backgrounds before saving.')}</div>
                 </div>
-                <div className="table-responsive">
-                  <table className="ms-table">
-                    <thead><tr><th>{t('Column')}</th><th>{t('Name on the bill')}</th><th>{t('Show')}</th></tr></thead>
-                    <tbody>
-                      {PRINT_COLUMNS[colLayout].map(c => {
-                        const cur = form.invoiceConfig.columns?.[colLayout]?.[c.key] || {};
-                        return (
-                          <tr key={c.key}>
-                            <td className="small">{c.label}</td>
-                            <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={c.label} onChange={e => setColumn(colLayout, c.key, { label: e.target.value })} /></td>
-                            <td>
-                              <select className="form-input" style={{ padding: '0.2rem 0.4rem' }} disabled={c.fixed} value={c.fixed ? 'always' : (cur.show || 'auto')} onChange={e => setColumn(colLayout, c.key, { show: e.target.value })}>
-                                <option value="auto">{t('When used')}</option>
-                                <option value="always">{t('Always')}</option>
-                                <option value="never">{t('Never')}</option>
-                              </select>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="box-card-body"><div className="form-hint">{t('"When used" prints the column only if a line on that bill has a value for it.')}</div></div>
               </div>
             )}
 
-            <div className="box-card">
-              <div className="box-card-header"><div className="box-card-title">{t('Screens & menu')}</div></div>
-              <div className="table-responsive">
-                <table className="ms-table">
-                  <thead><tr><th>{t('Screen')}</th><th>{t('Name in the menu')}</th><th className="center">{t('Hide')}</th></tr></thead>
-                  <tbody>
-                    {MENU.filter(m => !m.feature || newProfile.features[m.feature]).map(m => {
-                      const def = m.profileLabel ? t(newProfile[m.profileLabel] || m.label) : t(m.label);
-                      const cur = form.menuConfig?.[m.id] || {};
-                      const locked = m.id === 'dashboard' || m.id === 'settings-backup';
-                      return (
-                        <tr key={m.id}>
-                          <td className="small">{def} <span className="muted">· Alt+{m.key}</span></td>
-                          <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={def} onChange={e => setMenu(m.id, { label: e.target.value })} /></td>
-                          <td className="center"><input type="checkbox" disabled={locked} checked={Boolean(cur.hidden) && !locked} onChange={e => setMenu(m.id, { hidden: e.target.checked })} /></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            {designSubTab === 'style' && (
+              <>
+                <div className="box-card">
+                  <div className="box-card-header"><div className="box-card-title">{t('1-Click Print Presets')}</div></div>
+                  <div className="box-card-body">
+                    <div className="preset-grid">
+                      {PRINT_PRESETS.map(p => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`preset-card ${form.invoiceConfig.layoutPreset === p.patch.layoutPreset && form.invoiceConfig.accentColor === p.patch.accentColor ? 'active' : ''}`}
+                          onClick={() => applyPreset(p)}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                            <span style={{ width: 10, height: 10, borderRadius: 99, background: p.patch.accentColor }} />
+                            <strong style={{ fontSize: '0.8rem' }}>{t(p.name)}</strong>
+                          </div>
+                          <div className="small muted">{t(p.desc)}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="box-card">
+                  <div className="box-card-header"><div className="box-card-title">{t('Bill layout & paper')}</div></div>
+                  <div className="box-card-body">
+                    <div className="form-grid g3">
+                      <Field label={t('Default print layout')}>
+                        <select className="form-input" value={form.printFormat} onChange={e => { set('printFormat', e.target.value); setPreviewFormat(e.target.value); }}>
+                          {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4 (Form 20-B/21-B)')}</option>}
+                          <option value="standard_a4">{t('GST invoice A4')}</option>
+                          <option value="a5">{t('GST invoice A5 (half page)')}</option>
+                          <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
+                          <option value="thermal_58mm">{t('Thermal receipt 58mm')}</option>
+                        </select>
+                      </Field>
+                      <Field label={t('Title on the bill')}><input id="design-field-title" className="form-input" maxLength={40} value={form.invoiceConfig.titleText} placeholder={form.gstin ? 'Tax Invoice' : 'Bill of Supply'} onChange={e => setCfg('titleText', e.target.value)} /></Field>
+                      <Field label={t('Page margin (mm)')}><input type="number" min="3" max="20" className="form-input" value={form.invoiceConfig.marginMm} onChange={e => setCfg('marginMm', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
+                      <Field label={t('Font')}>
+                        <select className="form-input" value={form.invoiceConfig.fontFamily} onChange={e => setCfg('fontFamily', e.target.value)}>
+                          {FONTS.map(fn => <option key={fn} value={fn} style={{ fontFamily: fn }}>{fn}</option>)}
+                        </select>
+                      </Field>
+                      <Field label={t('Print font size')}>
+                        <select className="form-input" value={form.invoiceConfig.fontSize || 'normal'} onChange={e => setCfg('fontSize', e.target.value)}>
+                          <option value="compact">{t('Compact')}</option>
+                          <option value="normal">{t('Normal')}</option>
+                          <option value="large">{t('Large')}</option>
+                        </select>
+                      </Field>
+                      <Field label={t('Print language')} hint={t('Amount in words stays in English')}>
+                        <select className="form-input" value={form.invoiceConfig.printLanguage} onChange={e => setCfg('printLanguage', e.target.value)}>
+                          <option value="en">English</option>
+                          <option value="gu">ગુજરાતી (Gujarati)</option>
+                        </select>
+                      </Field>
+                      <Field label={t('Date format')}>
+                        <select className="form-input" value={form.invoiceConfig.dateFormat} onChange={e => setCfg('dateFormat', e.target.value)}>
+                          {DATE_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
+                        </select>
+                      </Field>
+                      <Field label={t('Amounts')}>
+                        <select className="form-input" value={form.invoiceConfig.numberFormat} onChange={e => setCfg('numberFormat', e.target.value)}>
+                          {NUMBER_FORMATS.map(([v, ex]) => <option key={v} value={v}>{ex}</option>)}
+                        </select>
+                      </Field>
+                      <Field label={t('Accent colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.accentColor} onChange={e => setCfg('accentColor', e.target.value)} /></Field>
+                      <Field label={t('Table header colour')}><input type="color" className="form-input" style={{ height: 38, padding: 2 }} value={form.invoiceConfig.headerBgColor} onChange={e => setCfg('headerBgColor', e.target.value)} /></Field>
+                    </div>
+                    <div className="form-label" style={{ marginTop: '0.5rem' }}>{t('Show on the bill')}</div>
+                    <div className="form-grid g3" style={{ fontSize: '0.82rem', gap: '0.35rem 1rem' }}>
+                      {SHOW_HIDE.filter(([k]) => k !== 'showPharmacist' || newProfile.features.pharmacist).map(([k, l]) => (
+                        <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                          <input type="checkbox" checked={form.invoiceConfig[k] !== false} onChange={e => setCfg(k, e.target.checked)} /> {t(l)}
+                        </label>
+                      ))}
+                      <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={Boolean(form.invoiceConfig.thermalCompact)} onChange={e => setCfg('thermalCompact', e.target.checked)} /> {t('Compact thermal roll')}
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {designSubTab === 'texts' && (
+              <>
+                <div className="box-card">
+                  <div className="box-card-header"><div className="box-card-title">{t('Texts & copy labels')}</div></div>
+                  <div className="box-card-body">
+                    <div className="form-grid g3">
+                      {['original', 'duplicate', 'triplicate'].map((k, idx) => (
+                        <Field key={k} label={t({ original: 'Copy 1 name', duplicate: 'Copy 2 name', triplicate: 'Copy 3 name' }[k])}>
+                          <input id={idx === 0 ? 'design-field-copies' : undefined} className="form-input" maxLength={40} value={form.invoiceConfig.copyLabels?.[k] || ''} onChange={e => setCfg('copyLabels', { ...form.invoiceConfig.copyLabels, [k]: e.target.value })} />
+                        </Field>
+                      ))}
+                    </div>
+                    <div className="form-grid g2">
+                      <Field label={t('Tagline under store name')}><input id="design-field-tagline" className="form-input" maxLength={200} value={form.invoiceConfig.tagline} onChange={e => setCfg('tagline', e.target.value)} /></Field>
+                      <Field label={t('Footer message')}><input id="design-field-footer" className="form-input" maxLength={200} value={form.invoiceConfig.footerNote} onChange={e => setCfg('footerNote', e.target.value)} /></Field>
+                      <Field label={t('Terms & conditions')}><input id="design-field-terms" className="form-input" maxLength={200} value={form.invoiceConfig.termsText} onChange={e => setCfg('termsText', e.target.value)} /></Field>
+                      <Field label={t('Jurisdiction line')}><input className="form-input" maxLength={120} value={form.jurisdiction} placeholder="Subject to Ahmedabad Jurisdiction" onChange={e => set('jurisdiction', e.target.value)} /></Field>
+                    </div>
+                    <Field label={t('Extra lines at the bottom')} hint={t('One line each, e.g. bank account for NEFT, return policy')}>
+                      <textarea className="form-input" rows={2} maxLength={500} value={form.invoiceConfig.extraFooter} onChange={e => setCfg('extraFooter', e.target.value)} />
+                    </Field>
+                  </div>
+                </div>
+
+                {PRINT_COLUMNS[previewFormat === 'a5' ? 'standard_a4' : previewFormat] && (
+                  <div className="box-card">
+                    <div className="box-card-header">
+                      <div className="box-card-title">{t('Columns')} · {previewFormat === 'pharma_a4' ? t('Pharma A4') : t('GST invoice A4 / A5')}</div>
+                      <button type="button" className="link-btn" onClick={() => setCfg('columns', { ...(form.invoiceConfig.columns || {}), [colLayout]: {} })}>{t('Reset')}</button>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="ms-table">
+                        <thead><tr><th>{t('Column')}</th><th>{t('Name on the bill')}</th><th>{t('Show')}</th></tr></thead>
+                        <tbody>
+                          {PRINT_COLUMNS[colLayout].map(c => {
+                            const cur = form.invoiceConfig.columns?.[colLayout]?.[c.key] || {};
+                            return (
+                              <tr key={c.key}>
+                                <td className="small">{c.label}</td>
+                                <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={c.label} onChange={e => setColumn(colLayout, c.key, { label: e.target.value })} /></td>
+                                <td>
+                                  <select className="form-input" style={{ padding: '0.2rem 0.4rem' }} disabled={c.fixed} value={c.fixed ? 'always' : (cur.show || 'auto')} onChange={e => setColumn(colLayout, c.key, { show: e.target.value })}>
+                                    <option value="auto">{t('When used')}</option>
+                                    <option value="always">{t('Always')}</option>
+                                    <option value="never">{t('Never')}</option>
+                                  </select>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="box-card-body"><div className="form-hint">{t('"When used" prints the column only if a line on that bill has a value for it.')}</div></div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {designSubTab === 'docs' && (
+              <>
+                <div className="box-card">
+                  <div className="box-card-header"><div className="box-card-title">{t('Titles of other documents')}</div></div>
+                  <div className="box-card-body">
+                    <div className="form-grid g3">
+                      {DOC_TITLE_KINDS.map(([k, def]) => (
+                        <Field key={k} label={t(def)}>
+                          <input className="form-input" maxLength={40} value={form.invoiceConfig.docTitles?.[k] || ''} placeholder={def} onChange={e => setCfg('docTitles', { ...form.invoiceConfig.docTitles, [k]: e.target.value })} />
+                        </Field>
+                      ))}
+                    </div>
+                    <Field label={t('Footer note for receipts, notes & purchases')} hint={t('Leave blank to use your bill extra lines')}>
+                      <input className="form-input" maxLength={200} value={form.invoiceConfig.nonBillFooterNote || ''} placeholder={t('e.g. Computer generated receipt — no signature required')} onChange={e => setCfg('nonBillFooterNote', e.target.value)} />
+                    </Field>
+                    <div className="form-hint">{t('Notes, receipts, payments and purchase prints use the same logo, colours, font and signature as bills.')}</div>
+                  </div>
+                </div>
+
+                <div className="box-card">
+                  <div className="box-card-header"><div className="box-card-title">{t('Screens & menu')}</div></div>
+                  <div className="table-responsive">
+                    <table className="ms-table">
+                      <thead><tr><th>{t('Screen')}</th><th>{t('Name in the menu')}</th><th className="center">{t('Hide')}</th></tr></thead>
+                      <tbody>
+                        {MENU.filter(m => !m.feature || newProfile.features[m.feature]).map(m => {
+                          const def = m.profileLabel ? t(newProfile[m.profileLabel] || m.label) : t(m.label);
+                          const cur = form.menuConfig?.[m.id] || {};
+                          const locked = m.id === 'dashboard' || m.id === 'settings-backup';
+                          return (
+                            <tr key={m.id}>
+                              <td className="small">{def} <span className="muted">· Alt+{m.key}</span></td>
+                              <td><input className="form-input" style={{ padding: '0.2rem 0.4rem' }} maxLength={30} value={cur.label || ''} placeholder={def} onChange={e => setMenu(m.id, { label: e.target.value })} /></td>
+                              <td className="center"><input type="checkbox" disabled={locked} checked={Boolean(cur.hidden) && !locked} onChange={e => setMenu(m.id, { hidden: e.target.checked })} /></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="toolbar-group" style={{ marginBottom: '1.25rem' }}>
               <button className="btn-action btn-blue" disabled={saving} onClick={saveStore}><Save size={14} /> {t('Save design')}</button>
@@ -665,22 +791,28 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
             </div>
           </div>
 
-          <div className="box-card" style={{ position: 'sticky', top: 12 }}>
+          <div className="box-card design-sticky-preview">
             <div className="box-card-header">
               <div className="box-card-title">{t('Preview')}</div>
-              <select className="form-input" style={{ width: 'auto', padding: '0.2rem 0.4rem' }} value={previewFormat} onChange={e => setPreviewFormat(e.target.value)}>
-                {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4')}</option>}
-                <option value="standard_a4">{t('GST invoice A4')}</option>
-                <option value="a5">{t('GST invoice A5')}</option>
-                <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
-                <option value="doc:credit_note">{t('Credit Note')}</option>
-                <option value="doc:receipt">{t('Receipt')}</option>
-                <option value="doc:payment">{t('Payment Voucher')}</option>
-                <option value="doc:purchase">{t('Purchase Bill')}</option>
-              </select>
+              <div className="toolbar-group">
+                <select className="form-input" style={{ width: 'auto', padding: '0.2rem 0.4rem' }} value={previewFormat} onChange={e => setPreviewFormat(e.target.value)}>
+                  {newProfile.features.drugLicense && <option value="pharma_a4">{t('Pharma A4')}</option>}
+                  <option value="standard_a4">{t('GST invoice A4')}</option>
+                  <option value="a5">{t('GST invoice A5')}</option>
+                  <option value="thermal_80mm">{t('Thermal receipt 80mm')}</option>
+                  <option value="thermal_58mm">{t('Thermal receipt 58mm')}</option>
+                  <option value="doc:credit_note">{t('Credit Note')}</option>
+                  <option value="doc:receipt">{t('Receipt')}</option>
+                  <option value="doc:payment">{t('Payment Voucher')}</option>
+                  <option value="doc:purchase">{t('Purchase Bill')}</option>
+                </select>
+                <button type="button" className="btn-action btn-light btn-sm" onClick={() => window.print()} title={t('Test print preview')}>
+                  <Printer size={13} /> {t('Test Print')}
+                </button>
+              </div>
             </div>
-            <div className="box-card-body" style={{ background: '#e2e8f0', maxHeight: 'calc(100vh - 160px)', overflow: 'auto' }}>
-              <div style={{ zoom: previewFormat === 'thermal_80mm' ? 0.9 : previewFormat === 'a5' ? 0.8 : 0.62, background: '#fff', color: '#0f172a', padding: previewFormat === 'thermal_80mm' ? 8 : 0, maxWidth: previewFormat === 'a5' ? '148mm' : undefined }}>
+            <div className="box-card-body" style={{ background: '#e2e8f0', maxHeight: 'calc(100vh - 190px)', overflow: 'auto' }}>
+              <div style={{ zoom: previewFormat.startsWith('thermal_') ? 0.9 : previewFormat === 'a5' ? 0.78 : 0.55, background: '#fff', color: '#0f172a', padding: previewFormat.startsWith('thermal_') ? 8 : 0, maxWidth: previewFormat === 'a5' ? '148mm' : undefined }}>
                 {previewFormat.startsWith('doc:') ? (
                   <DocPrint kind={previewFormat.slice(4)} doc={sampleDoc(previewFormat.slice(4))} store={{ ...store, ...form, invoiceConfig: form.invoiceConfig }} preview />
                 ) : (
@@ -689,13 +821,22 @@ export default function SettingsAndBackupScreen({ store, userRole, onStoreUpdate
                     store={{ ...store, ...form, invoiceConfig: form.invoiceConfig }}
                     profile={newProfile}
                     format={previewFormat === 'pharma_a4' && !newProfile.features.drugLicense ? 'standard_a4' : previewFormat}
+                    onEditPart={onEditPreviewPart}
                     preview
                   />
                 )}
               </div>
             </div>
-            <div className="box-card-body"><div className="form-hint">{t('Sample bill — changes show here at once and are printed after you click "Save design".')}</div></div>
+            <div className="box-card-body"><div className="form-hint">{t('Click any highlighted part (logo, title, terms, footer, signature) to edit it directly. Click "Save design" to apply.')}</div></div>
           </div>
+
+          <ImagePrepModal
+            open={Boolean(prepImage)}
+            file={prepImage?.file}
+            kind={prepImage?.kind}
+            onCancel={() => setPrepImage(null)}
+            onConfirm={(dataUrl) => { const k = prepImage.kind; setPrepImage(null); uploadDataUrl(k, dataUrl); }}
+          />
         </div>
       )}
 

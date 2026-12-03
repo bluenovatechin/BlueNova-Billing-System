@@ -9,7 +9,7 @@ const ROLE_LABEL = { owner: 'Owner', salesperson: 'Salesman', ca: 'CA / Auditor'
 
 export default function TopHeader({
   store, stores, profile, agentStatus, userRole, actorName, onRoleChanged, onSwitchStore, onAddStore,
-  themeMode = 'light', onToggleTheme, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu, onOpenSearch, onSwitchUser,
+  themeMode = 'light', onToggleTheme, density = 'comfortable', onChangeDensity, me, onSignOut, onChangePassword, onOpenAdmin, onOpenMenu, onOpenSearch, onSwitchUser,
   alerts = [], onNavigate
 }) {
   const t = useT();
@@ -201,6 +201,17 @@ export default function TopHeader({
                     ))}
                   </div>
                 </div>
+
+                {onChangeDensity && (
+                  <div className="user-menu-row">
+                    <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', fontWeight: 700, fontSize: 11 }}>≡</span>
+                    <span>{t('Table density')}</span>
+                    <div className="seg">
+                      <button type="button" className={density === 'comfortable' ? 'on' : ''} onClick={() => onChangeDensity('comfortable')}>{t('Normal')}</button>
+                      <button type="button" className={density === 'compact' ? 'on' : ''} onClick={() => onChangeDensity('compact')}>{t('Compact')}</button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="user-menu-row">
                   <Languages size={14} />

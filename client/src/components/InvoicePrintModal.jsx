@@ -78,18 +78,18 @@ export function sampleInvoice(store, profile) {
 export const COPIES = ['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR TRANSPORTER', 'TRIPLICATE FOR SUPPLIER'];
 
 /** Class of the printed area for a layout (the CSS uses it to size the page). */
-export const printAreaClass = (format) => `print-area ${format === 'thermal_80mm' ? 'thermal' : ''} ${format === 'pharma_a4' ? 'a4-full' : ''}`;
+export const printAreaClass = (format) => `print-area ${format === 'thermal_80mm' || format === 'thermal_58mm' ? 'thermal' : ''} ${format === 'pharma_a4' ? 'a4-full' : ''}`;
 
 /** Page size and margins from the store's settings, applied only while printing. */
 export function PrintPageStyle({ format, cfg = {} }) {
-  if (format === 'thermal_80mm' || format === 'labels') return null;
+  if (format === 'thermal_80mm' || format === 'thermal_58mm' || format === 'labels') return null;
   const m = Number(cfg.marginMm) >= 3 ? Number(cfg.marginMm) : 8;
   const size = format === 'a5' ? 'A5' : 'A4';
   return <style>{`@media print { @page { size: ${size}; margin: ${m}mm; } .print-area.a4-full .pharma-sheet { height: ${297 - 2 * m - 2}mm !important; } .print-copy { break-after: page; page-break-after: always; } .print-copy:last-child { break-after: auto; page-break-after: auto; } }`}</style>;
 }
 
 /** The bill itself, in one layout. Used by the print window and by the live preview in Settings. */
-export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0], preview = false, bare = false }) {
+export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0], preview = false, bare = false, onEditPart }) {
   if (!invoice) return null;
 
   const f = profile.features;
@@ -155,9 +155,37 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
     ? <UpiQr store={store} amount={balance} note={invoice.invoiceNo} label={L('Scan to pay')} />
     : null;
 
-  const Cancelled = () => invoice.isCancelled ? (
-    <div style={{ position: 'absolute', top: '40%', left: 0, right: 0, textAlign: 'center', fontSize: '4rem', fontWeight: 900, color: 'rgba(220,38,38,0.18)', transform: 'rotate(-18deg)', pointerEvents: 'none' }}>CANCELLED</div>
-  ) : null;
+  const Cancelled = () => (
+    <>
+      {invoice.isCancelled && (
+        <div style={{ position: 'absolute', top: '40%', left: 0, right: 0, textAlign: 'center', fontSize: '4rem', fontWeight: 900, color: 'rgba(220,38,38,0.18)', transform: 'rotate(-18deg)', pointerEvents: 'none', zIndex: 2 }}>CANCELLED</div>
+      )}
+      {!invoice.isCancelled && cfg.showPaidStamp && balance <= 0.5 && t.grandTotal > 0 && (
+        <div style={{ position: 'absolute', top: '42%', left: 0, right: 0, textAlign: 'center', fontSize: '3.6rem', fontWeight: 900, color: 'rgba(22,163,74,0.14)', transform: 'rotate(-18deg)', pointerEvents: 'none', zIndex: 2 }}>PAID</div>
+      )}
+      {cfg.showWatermark && showLogo && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', opacity: 0.06, zIndex: 1 }}>
+          <StoreImg src={store.logoUrl} alt="" style={{ width: 220, height: 220, objectFit: 'contain' }} />
+        </div>
+      )}
+    </>
+  );
+  const logoPx = (compact) => {
+    const base = cfg.logoSize === 'sm' ? 36 : cfg.logoSize === 'lg' ? 72 : 54;
+    return compact ? Math.round(base * 0.78) : base;
+  };
+  const scaleSize = (compact) => {
+    if (compact) return '0.66rem';
+    if (cfg.fontSize === 'compact') return '0.7rem';
+    if (cfg.fontSize === 'large') return '0.86rem';
+    return '0.78rem';
+  };
+  const mrpSavings = lines.reduce((sum, l) => {
+    const mrp = Number(l.mrp || 0), rate = Number(l.rate || 0), qty = Number(l.qty || 0);
+    return mrp > rate ? sum + (mrp - rate) * qty : sum;
+  }, 0);
+  const totalQty = lines.reduce((sum, l) => sum + Number(l.qty || 0) + Number(l.free || 0), 0);
+  const clickPart = (part) => (onEditPart ? { className: 'design-clickable', onClick: (e) => { e.stopPropagation(); onEditPart(part); }, title: 'Click to edit' } : {});
 
   // ---------------------------------------------------------------- A4 (pharma / standard)
   const anyLine = (fn) => lines.some(l => { const v = fn(l); return v !== undefined && v !== null && v !== '' && v !== 0; });
@@ -181,19 +209,38 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
     { key: 'amount', fixed: true, right: true, head: ['Amount'], cell: l => n2(l.lineTotal) }
   ]);
 
-  const A4 = ({ pharma, compact }) => (
-    <div className="print-sheet" style={{ position: 'relative', border: `1.5px solid ${accent}`, padding: compact ? '0.6rem' : '1.25rem', fontSize: compact ? '0.66rem' : '0.78rem', fontFamily: font }}>
+  const A4 = ({ pharma, compact }) => {
+    const preset = cfg.layoutPreset || 'classic';
+    const isModern = preset === 'modern';
+    const isCompact = compact || preset === 'compact';
+    const isBold = preset === 'bold';
+    const align = cfg.logoAlign || 'left';
+    const lpx = logoPx(isCompact);
+    const boxPad = isCompact ? '0.6rem' : '1.25rem';
+    return (
+    <div className="print-sheet" style={{ position: 'relative', border: isModern ? `1px solid #cbd5e1` : `${isBold ? 2.5 : 1.5}px solid ${accent}`, padding: boxPad, fontSize: scaleSize(isCompact), fontFamily: font }}>
       <Cancelled />
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', fontWeight: 700, color: '#475569', marginBottom: 4 }}>
-        <span style={{ textTransform: 'uppercase' }}>{titleText}{pharma ? ' (FORM 20-B / 21-B)' : ''}</span>
-        <span style={{ textTransform: 'uppercase' }}>{copyText}</span>
+        <span {...clickPart('title')} style={{ textTransform: 'uppercase' }}>{titleText}{pharma ? ' (FORM 20-B / 21-B)' : ''}</span>
+        <span {...clickPart('copies')} style={{ textTransform: 'uppercase' }}>{copyText}</span>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', background: headerBg, borderBottom: `2px solid ${accent}`, padding: compact ? '0.5rem' : '0.75rem', margin: compact ? '0 -0.6rem 0.5rem' : '0 -1.25rem 0.75rem' }}>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          {showLogo && <StoreImg src={store.logoUrl} alt="" style={{ width: compact ? 40 : 58, height: compact ? 40 : 58, objectFit: 'contain' }} />}
+      <div style={{
+        display: 'flex',
+        flexDirection: align === 'center' ? 'column' : 'row',
+        alignItems: align === 'center' ? 'center' : 'stretch',
+        justifyContent: 'space-between',
+        gap: '1rem',
+        background: headerBg,
+        borderBottom: `${isBold ? 3 : 2}px solid ${accent}`,
+        padding: isCompact ? '0.5rem' : '0.75rem',
+        margin: isCompact ? '0 -0.6rem 0.5rem' : '0 -1.25rem 0.75rem',
+        textAlign: align === 'center' ? 'center' : 'left'
+      }}>
+        <div style={{ display: 'flex', flexDirection: align === 'center' ? 'column' : align === 'right' ? 'row-reverse' : 'row', gap: '0.75rem', alignItems: 'center' }}>
+          {showLogo && <span {...clickPart('logo')}><StoreImg src={store.logoUrl} alt="" style={{ width: lpx, height: lpx, objectFit: 'contain' }} /></span>}
           <div>
-            <div style={{ fontSize: compact ? '1rem' : '1.3rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{store.name}</div>
-            {cfg.tagline && <div style={{ fontStyle: 'italic', color: '#475569' }}>{cfg.tagline}</div>}
+            <div style={{ fontSize: isCompact ? '1rem' : isBold ? '1.45rem' : '1.3rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{store.name}</div>
+            {cfg.tagline && <div {...clickPart('tagline')} style={{ fontStyle: 'italic', color: '#475569' }}>{cfg.tagline}</div>}
             <div>{store.address}</div>
             <div>
               {store.phone && <>Ph: {store.phone} · </>}
@@ -207,8 +254,8 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
             {showLicences && licences.length > 0 && <div>{licences.join(' · ')}</div>}
           </div>
         </div>
-        <div style={{ textAlign: 'right', minWidth: 190 }}>
-          <div style={{ fontSize: '1rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{titleText}</div>
+        <div style={{ textAlign: align === 'center' ? 'center' : 'right', minWidth: 190 }}>
+          <div {...clickPart('title')} style={{ fontSize: '1rem', fontWeight: 800, color: accent, textTransform: 'uppercase' }}>{titleText}</div>
           <div>{L('Invoice No')}: <strong>{invoice.invoiceNo}</strong></div>
           <div>{L('Date')}: <strong>{fmt(invoice.date)}</strong></div>
           {invoice.dueDate && invoice.paymentStatus !== 'paid' && <div>{L('Due')}: {fmt(invoice.dueDate)}</div>}
@@ -276,9 +323,11 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
           {showWords && <div><strong>{L('Amount in words')}:</strong> {words}</div>}
           {bank.length > 0 && <div style={{ marginTop: 4 }}><strong>{L('Bank details')}:</strong> {bank.join(' · ')}</div>}
           {qr && <div style={{ marginTop: 6 }}>{qr}</div>}
-          {on('showTerms') && cfg.termsText && <div style={{ marginTop: 4, color: '#475569' }}><strong>{L('Terms')}:</strong> {cfg.termsText}</div>}
+          {on('showTerms') && cfg.termsText && <div {...clickPart('terms')} style={{ marginTop: 4, color: '#475569' }}><strong>{L('Terms')}:</strong> {cfg.termsText}</div>}
           {extraFooter.map((x, i) => <div key={i} style={{ color: '#475569' }}>{x}</div>)}
           {store.jurisdiction && <div style={{ color: '#475569' }}>{store.jurisdiction}</div>}
+          {cfg.showItemCount !== false && <div style={{ marginTop: 3, color: '#475569' }}>Items: <strong>{lines.length}</strong> · Qty: <strong>{totalQty}</strong></div>}
+          {cfg.showMrpSavings && mrpSavings > 0.5 && <div style={{ color: '#15803d', fontWeight: 700 }}>You saved ₹{n2(mrpSavings)} on MRP!</div>}
         </div>
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{L('Gross')}</span><span>{n2(t.grossAmount ?? t.taxable)}</span></div>
@@ -303,13 +352,14 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
           {pharma && f.pharmacist && on('showPharmacist') && (store.pharmacistName || store.pharmacistRegNo) && (
             <div>Registered Pharmacist: {store.pharmacistName}{store.pharmacistRegNo ? ` (Reg. ${store.pharmacistRegNo})` : ''}</div>
           )}
-          {on('showFooterNote') && cfg.footerNote && <div style={{ fontWeight: 700, color: accent }}>{cfg.footerNote}</div>}
+          {on('showFooterNote') && cfg.footerNote && <div {...clickPart('footer')} style={{ fontWeight: 700, color: accent }}>{cfg.footerNote}</div>}
           {on('showCustomerSignature') && <div style={{ color: '#94a3b8', fontSize: '0.64rem' }}>{L("Customer's signature")}</div>}
         </div>
-        {showSign && <div style={{ textAlign: 'right' }}><div>{L('For')} <strong>{store.name}</strong></div>{(cfg.signatureUrl || cfg.stampUrl) ? <Signature /> : <div style={{ marginTop: '1.75rem' }} />}<div>{L('Authorised Signatory')}</div></div>}
+        {showSign && <div {...clickPart('signature')} style={{ textAlign: 'right' }}><div>{L('For')} <strong>{store.name}</strong></div>{(cfg.signatureUrl || cfg.stampUrl) ? <Signature /> : <div style={{ marginTop: '1.75rem' }} />}<div>{L('Authorised Signatory')}</div></div>}
       </div>
     </div>
-  );
+    );
+  };
 
   // ---------------------------------------------------------------- pharma A4 (distributor layout)
   const PharmaA4 = () => {
@@ -514,18 +564,20 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
     );
   };
 
-  // ---------------------------------------------------------------- thermal 80mm
-  const Thermal = () => (
-    <div className="print-sheet" style={{ width: '72mm', margin: '0 auto', padding: '2mm', fontFamily: gu ? font : 'Consolas, monospace', fontSize: '11px', position: 'relative' }}>
+  // ---------------------------------------------------------------- thermal 80mm / 58mm
+  const Thermal = ({ narrow = false }) => {
+    const tCompact = Boolean(cfg.thermalCompact);
+    return (
+    <div className="print-sheet" style={{ width: narrow ? '52mm' : '72mm', margin: '0 auto', padding: narrow ? '1.5mm' : '2mm', fontFamily: gu ? font : 'Consolas, monospace', fontSize: narrow ? '10px' : '11px', position: 'relative' }}>
       <Cancelled />
-      {showLogo && <div style={{ textAlign: 'center' }}><StoreImg src={store.logoUrl} alt="" style={{ height: 40, maxWidth: '60mm', objectFit: 'contain' }} /></div>}
-      <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '13px' }}>{store.name}</div>
-      {cfg.tagline && <div style={{ textAlign: 'center', fontSize: '10px', fontStyle: 'italic' }}>{cfg.tagline}</div>}
-      <div style={{ textAlign: 'center', fontSize: '10px' }}>{store.address}</div>
+      {showLogo && <div {...clickPart('logo')} style={{ textAlign: 'center' }}><StoreImg src={store.logoUrl} alt="" style={{ height: narrow ? 30 : 40, maxWidth: narrow ? '44mm' : '60mm', objectFit: 'contain' }} /></div>}
+      <div style={{ textAlign: 'center', fontWeight: 700, fontSize: narrow ? '12px' : '13px' }}>{store.name}</div>
+      {cfg.tagline && !tCompact && <div style={{ textAlign: 'center', fontSize: '10px', fontStyle: 'italic' }}>{cfg.tagline}</div>}
+      {!tCompact && <div style={{ textAlign: 'center', fontSize: '10px' }}>{store.address}</div>}
       {store.phone && <div style={{ textAlign: 'center', fontSize: '10px' }}>Ph: {store.phone}</div>}
       {store.gstin && <div style={{ textAlign: 'center', fontSize: '10px' }}>GSTIN: {store.gstin}</div>}
-      {showLicences && store.fssaiNo && <div style={{ textAlign: 'center', fontSize: '10px' }}>FSSAI: {store.fssaiNo}</div>}
-      <div style={{ textAlign: 'center', fontWeight: 700, margin: '3px 0', textTransform: 'uppercase' }}>{titleText}</div>
+      {showLicences && !tCompact && store.fssaiNo && <div style={{ textAlign: 'center', fontSize: '10px' }}>FSSAI: {store.fssaiNo}</div>}
+      <div {...clickPart('title')} style={{ textAlign: 'center', fontWeight: 700, margin: '3px 0', textTransform: 'uppercase' }}>{titleText}</div>
       <div style={{ borderTop: '1px dashed #000', margin: '3px 0' }} />
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{invoice.invoiceNo}</span><span>{fmt(invoice.date)}</span></div>
       <div>To: {invoice.customerName}{invoice.customerGstin ? ` (${invoice.customerGstin})` : ''}</div>
@@ -534,26 +586,33 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
         <div key={i} style={{ marginBottom: 2 }}>
           <div>{l.name}{l.variantLabel ? ` (${l.variantLabel})` : ''}{l.batchNo ? ` B:${l.batchNo}` : ''}</div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>{l.qty}{l.free ? `+${l.free}` : ''} x {n2(l.rate)} @{l.gstRate}%</span><span>{n2(l.lineTotal)}</span>
+            <span>{l.qty}{l.free ? `+${l.free}` : ''} x {n2(l.rate)}{tCompact ? '' : ` @${l.gstRate}%`}</span><span>{n2(l.lineTotal)}</span>
           </div>
         </div>
       ))}
       <div style={{ borderTop: '1px dashed #000', margin: '3px 0' }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Taxable</span><span>{n2(t.taxable)}</span></div>
-      {inter ? <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>IGST</span><span>{n2(t.igst)}</span></div> : <>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>CGST</span><span>{n2(t.cgst)}</span></div>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>SGST</span><span>{n2(t.sgst)}</span></div>
-      </>}
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Round off</span><span>{n2(t.roundOff)}</span></div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '13px' }}><span>{L('Total').toUpperCase()}</span><span>₹{n2(t.grandTotal)}</span></div>
+      {!tCompact && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Taxable</span><span>{n2(t.taxable)}</span></div>
+          {inter ? <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>IGST</span><span>{n2(t.igst)}</span></div> : <>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>CGST</span><span>{n2(t.cgst)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>SGST</span><span>{n2(t.sgst)}</span></div>
+          </>}
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Round off</span><span>{n2(t.roundOff)}</span></div>
+        </>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: narrow ? '12px' : '13px' }}><span>{L('Total').toUpperCase()}</span><span>₹{n2(t.grandTotal)}</span></div>
+      {cfg.showItemCount !== false && <div style={{ fontSize: '10px' }}>Items: {lines.length} · Qty: {totalQty}</div>}
+      {cfg.showMrpSavings && mrpSavings > 0.5 && <div style={{ fontSize: '10px', fontWeight: 700 }}>Saved ₹{n2(mrpSavings)} on MRP</div>}
       {invoice.paymentStatus !== 'paid' && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid {n2(invoice.paidAmount)}</span><span>Due {n2(balance)}</span></div>}
       <div style={{ textAlign: 'center', marginTop: 4 }}>{invoice.paymentMode.toUpperCase()}</div>
       {qr ? <div style={{ textAlign: 'center', marginTop: 4 }}>{qr}</div> : (store.upiId && <div style={{ textAlign: 'center', fontSize: '10px' }}>UPI: {store.upiId}</div>)}
-      {on('showTerms') && cfg.termsText && <div style={{ textAlign: 'center', marginTop: 4, fontSize: '9px' }}>{cfg.termsText}</div>}
-      {extraFooter.map((x, i) => <div key={i} style={{ textAlign: 'center', fontSize: '9px' }}>{x}</div>)}
-      {on('showFooterNote') && <div style={{ textAlign: 'center', marginTop: 6, fontSize: '10px' }}>{cfg.footerNote || 'Thank you!'}</div>}
+      {on('showTerms') && !tCompact && cfg.termsText && <div {...clickPart('terms')} style={{ textAlign: 'center', marginTop: 4, fontSize: '9px' }}>{cfg.termsText}</div>}
+      {!tCompact && extraFooter.map((x, i) => <div key={i} style={{ textAlign: 'center', fontSize: '9px' }}>{x}</div>)}
+      {on('showFooterNote') && <div {...clickPart('footer')} style={{ textAlign: 'center', marginTop: 6, fontSize: '10px' }}>{cfg.footerNote || 'Thank you!'}</div>}
     </div>
-  );
+    );
+  };
 
   // ---------------------------------------------------------------- labels
   const Labels = () => (
@@ -578,6 +637,7 @@ export function PrintDocument({ invoice, store, profile, format, copy = COPIES[0
       {format === 'standard_a4' && <A4 pharma={false} />}
       {format === 'a5' && <A4 pharma={false} compact />}
       {format === 'thermal_80mm' && <Thermal />}
+      {format === 'thermal_58mm' && <Thermal narrow />}
       {format === 'labels' && <Labels />}
     </>
   );
@@ -604,7 +664,7 @@ export default function InvoicePrintModal({ invoice, store, profile, onClose }) 
   const labels = { original: 'Original Copy', duplicate: 'Duplicate Copy', triplicate: 'Triplicate Copy', ...Object.fromEntries(Object.entries(store?.invoiceConfig?.copyLabels || {}).filter(([, v]) => v)) };
   return (
     <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: format === 'thermal_80mm' ? 460 : 960 }}>
+      <div className="modal-content" style={{ maxWidth: format === 'thermal_80mm' || format === 'thermal_58mm' ? 460 : 960 }}>
         <div className="no-print" style={{ padding: '0.9rem 1.25rem', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <div className="strong">{invoice.invoiceNo} · {invoice.customerName}</div>
           <div className="toolbar-group">
@@ -613,6 +673,7 @@ export default function InvoicePrintModal({ invoice, store, profile, onClose }) 
               <option value="standard_a4">GST Invoice A4</option>
               <option value="a5">GST Invoice A5 (half page)</option>
               <option value="thermal_80mm">Thermal receipt 80mm</option>
+              <option value="thermal_58mm">Thermal receipt 58mm</option>
               <option value="labels">Price labels</option>
             </select>
             {paged && (

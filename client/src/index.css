@@ -1615,6 +1615,18 @@ kbd {
 
 .app-sidebar {
   height: 100vh;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.sidebar-nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.top-navbar {
+  flex-shrink: 0;
 }
 
 /* notifications at the top so they never cover Save / Print */
@@ -1950,3 +1962,101 @@ kbd {
   color: var(--text-main);
 }
 .bell-item:hover { background: var(--bg-subtle); }
+
+/* Compact table density */
+[data-density="compact"] .ms-table th {
+  padding: 0.45rem 0.65rem;
+  font-size: 0.7rem;
+}
+[data-density="compact"] .ms-table td {
+  padding: 0.42rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+/* Design & Branding editor layout */
+.design-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.design-sticky-preview {
+  position: sticky;
+  top: 112px;
+}
+
+/* Sticky Settings header & responsive tabs */
+.settings-sticky-head {
+  position: sticky;
+  top: -1rem;
+  z-index: 25;
+  background: var(--bg-app);
+  padding: 0.9rem 1.25rem 0.65rem;
+  margin: -1rem -1.25rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.settings-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.tabs .btn-action {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .settings-sticky-head {
+    padding: 0.75rem 0.85rem 0.55rem;
+    margin: -1rem -1.25rem 0.85rem;
+  }
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.5rem;
+}
+.preset-card {
+  text-align: left;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.preset-card:hover { border-color: var(--primary); background: var(--bg-subtle); }
+.preset-card.active { border-color: var(--primary); background: var(--primary-light, #eef2ff); box-shadow: 0 0 0 1px var(--primary); }
+.design-clickable {
+  cursor: pointer;
+  transition: outline 0.1s;
+}
+.design-clickable:hover {
+  outline: 1.5px dashed var(--primary);
+  outline-offset: 2px;
+}
+@media (max-width: 1024px) {
+  .design-grid { grid-template-columns: 1fr; }
+  .design-sticky-preview { position: static; }
+}
