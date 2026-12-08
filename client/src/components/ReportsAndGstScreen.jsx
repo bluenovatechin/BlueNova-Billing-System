@@ -120,7 +120,7 @@ export default function ReportsAndGstScreen({ store, profile, dataVersion }) {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '1.25rem' }}>
+          <div className="report-split">
             <div className="box-card">
               <div className="box-card-header"><div className="box-card-title">{t('Rate-wise outward (net)')}</div><button className="btn-action btn-light btn-sm" onClick={() => exportGst('rate')}><Download size={13} /> CSV</button></div>
               <table className="ms-table">

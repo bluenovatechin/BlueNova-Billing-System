@@ -191,7 +191,7 @@ export default function DashboardOverview({ store, profile, userRole, products, 
       )}
 
       {/* Charts Row: Sales Trend Bars + Payment Breakdown Donut */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 0.65fr', gap: '1.25rem', marginBottom: '1.25rem' }}>
+      <div className="dash-split" style={{ marginBottom: '1.25rem' }}>
         <div className="box-card" style={{ margin: 0 }}>
           <div className="box-card-header"><div className="box-card-title" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><TrendingUp size={16} /> {t('Sales trend (7 days)')}</div></div>
           <div className="box-card-body">
@@ -225,7 +225,7 @@ export default function DashboardOverview({ store, profile, userRole, products, 
       </div>
 
       {/* Bottom Row: Top Products (HBar) + Expiring / Low Stock Alerts */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', marginBottom: '1.25rem' }}>
+      <div className="dash-halves" style={{ marginBottom: '1.25rem' }}>
         <div className="box-card" style={{ margin: 0 }}>
           <div className="box-card-header" style={{ padding: '0.8rem 1.1rem' }}><div className="box-card-title" style={{ fontSize: '0.92rem', display: 'flex', gap: 6, alignItems: 'center' }}><Package size={15} /> {t('Top sellers')} ({periodLabel})</div></div>
           <div className="box-card-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>

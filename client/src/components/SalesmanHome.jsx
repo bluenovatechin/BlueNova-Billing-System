@@ -43,7 +43,7 @@ export default function SalesmanHome({ store, actorName, dataVersion, onNavigate
         <Plus size={20} /> {t('New Bill')}
       </button>
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', marginBottom: '1.15rem' }}>
+      <div className="kpi-grid salesman-kpis-2" style={{ marginBottom: '1.15rem' }}>
         <div className="kpi-card">
           <span className="kpi-label">{t('Sales today')}</span>
           <div className="kpi-value num">{inr(totalSales)}</div>
@@ -56,7 +56,7 @@ export default function SalesmanHome({ store, actorName, dataVersion, onNavigate
         </div>
       </div>
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: '1.25rem' }}>
+      <div className="kpi-grid salesman-kpis-3" style={{ marginBottom: '1.25rem' }}>
         <button type="button" className="kpi-card" style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => onNavigate('returns-notes')}>
           <Wallet size={20} color="var(--primary)" style={{ margin: '0 auto 0.35rem' }} />
           <div className="strong" style={{ fontSize: '0.88rem' }}>{t('Sales Return')}</div>

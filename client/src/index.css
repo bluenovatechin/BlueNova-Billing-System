@@ -550,6 +550,8 @@ textarea {
   cursor: pointer;
   color: var(--text-muted);
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0.2rem;
   border-radius: 6px;
 }
@@ -2038,13 +2040,61 @@ kbd {
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* Responsive dashboard & report grids */
+.dash-split { display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 1.25rem; }
+.dash-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.report-split { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.25rem; }
+.salesman-kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.salesman-kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Prevent horizontal overflow & bill-box blowout across all devices */
+html, body { max-width: 100vw; overflow-x: hidden; }
+.app-shell, .main-content-area, .app-main,
+.pos-left, .pos-right, .pos-panel, .pos-items {
+  min-width: 0;
+  max-width: 100%;
+}
+.box-card { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .dash-split, .dash-halves, .report-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.85rem;
+  }
+  .app-main-pos {
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0.75rem 0.75rem 5.25rem;
+    display: block;
+  }
+  .pos {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem;
+  }
+  .pos-items-scroll {
+    max-height: 52vh;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pos-head, .pos-search, .pos-foot {
+    padding: 0.55rem 0.65rem;
+    gap: 0.45rem;
+  }
+  .pos-foot { flex-wrap: wrap; }
+  .top-navbar .icon-btn {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
 @media (max-width: 768px) {
   .app-main {
     padding: 0.75rem 0.75rem 5.25rem;
   }
   .top-navbar {
-    padding: 0.45rem 0.75rem;
-    gap: 0.4rem;
+    height: 52px;
+    padding: 0.35rem 0.65rem;
+    gap: 0.35rem;
   }
   .top-left {
     flex: 1;
@@ -2056,6 +2106,7 @@ kbd {
     max-width: 100%;
     overflow: hidden;
     flex: 0 1 auto;
+    padding: 0.25rem 0.55rem;
   }
   .store-pill .bare-select,
   .store-pill .strong {
@@ -2067,24 +2118,36 @@ kbd {
   }
   .top-right {
     flex-shrink: 0;
-    gap: 0.35rem;
+    gap: 0.25rem;
   }
   .status-pill {
     display: none;
+  }
+  .user-btn {
+    min-height: 36px;
+    padding: 0.2rem 0.45rem 0.2rem 0.3rem;
+    gap: 0.3rem;
+  }
+  .search-btn {
+    min-height: 36px;
+    padding: 0.35rem;
   }
   .settings-sticky-head {
     padding: 0.6rem 0.75rem 0.55rem;
     margin: -0.75rem -0.75rem 0.85rem;
     top: -0.75rem;
   }
-  .settings-sticky-head .tabs {
+  .settings-sticky-head .tabs,
+  .tabs {
     flex-wrap: wrap;
     overflow: visible;
-    gap: 0.3rem;
+    gap: 0.35rem;
   }
-  .settings-sticky-head .tabs .btn-action {
-    padding: 0.32rem 0.58rem;
-    font-size: 0.75rem;
+  .settings-sticky-head .tabs .btn-action,
+  .tabs .btn-action {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.76rem;
+    min-height: 34px;
   }
   .seg {
     max-width: 100%;
@@ -2093,12 +2156,40 @@ kbd {
   .seg button {
     white-space: nowrap;
   }
-  .pos {
-    grid-template-columns: 1fr !important;
-  }
 }
 
 @media (max-width: 640px) {
+  .page-title { font-size: 1.15rem; }
+  .user-btn-text {
+    max-width: 68px;
+    overflow: hidden;
+  }
+  .user-btn-text span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .bell-popover,
+  .user-menu {
+    position: fixed;
+    left: 0.6rem;
+    right: 0.6rem;
+    top: 56px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100vh - 76px);
+    overflow-y: auto;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .salesman-kpis-3 {
+    grid-template-columns: 1fr;
+  }
+  .kpi-card { padding: 0.75rem 0.85rem; }
+  .kpi-value { font-size: 1.22rem; }
   .form-grid.g2,
   .form-grid.g3,
   .form-grid.g4,
@@ -2114,6 +2205,10 @@ kbd {
   .box-card-header {
     flex-wrap: wrap;
     gap: 0.45rem;
+    padding: 0.7rem 0.85rem;
+  }
+  .box-card-body {
+    padding: 0.85rem;
   }
   .date-range {
     flex-wrap: wrap;
@@ -2127,6 +2222,13 @@ kbd {
   .table-responsive {
     -webkit-overflow-scrolling: touch;
     max-width: 100%;
+  }
+}
+
+@media (max-width: 400px) {
+  .salesman-kpis-2,
+  .kpi-grid {
+    grid-template-columns: 1fr;
   }
 }
 .preset-grid {
