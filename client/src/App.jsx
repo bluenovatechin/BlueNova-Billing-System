@@ -24,8 +24,9 @@ const PlatformAdminScreen = lazy(() => import('./components/PlatformAdminScreen'
 const HelpScreen = lazy(() => import('./components/HelpScreen'));
 const InvoicePrintModal = lazy(() => import('./components/InvoicePrintModal'));
 import { NetBanner, SessionWatch, PullToRefresh, GlobalSearch, TrialBanner } from './components/Extras';
+import PwaManager from './components/PwaManager';
 import { confirmLeave } from './utils/uxState';
-import { api, session } from './api';
+import { api, session, invalidateGetCache } from './api';
 import { getProfile } from './utils/industry';
 import { useT } from './prefs';
 
@@ -222,6 +223,28 @@ export default function App() {
     refreshMasters();
   }, [refreshMasters, userRole]);
 
+  // Preload lazy screen chunks while browser is idle so tab switches are instant
+  useEffect(() => {
+    if (!me || !currentStore?._id) return undefined;
+    const warm = () => {
+      import('./components/StockRegisterScreen');
+      import('./components/BuyersDirectoryScreen');
+      import('./components/PaymentsAndExpensesScreen');
+      import('./components/ReportsAndGstScreen');
+      import('./components/PurchaseBillsScreen');
+      import('./components/ReturnsNotesScreen');
+      import('./components/SuppliersScreen');
+      import('./components/SettingsAndBackupScreen');
+    };
+    const id = typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(warm, { timeout: 2500 })
+      : setTimeout(warm, 1200);
+    return () => {
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(id);
+      else clearTimeout(id);
+    };
+  }, [me, currentStore?._id]);
+
   const bumpData = () => setDataVersion(v => v + 1);
 
   // Tally agent status for this store
@@ -398,6 +421,7 @@ export default function App() {
         <TrialBanner me={me} />
 
         <main className={`app-main ${activeTab === 'generate-bill' ? 'app-main-pos' : ''}`}>
+          <div key={activeTab} className="animate-page-enter">
           <Suspense fallback={<div style={{ padding: '3rem 1rem', display: 'flex', justifyContent: 'center' }}><BlueNovaLoader size="md" label={t('Loading…')} /></div>}>
           {activeTab === 'dashboard' && (userRole === 'salesperson' ? (
             <SalesmanHome
@@ -489,6 +513,7 @@ export default function App() {
             />
           )}
           </Suspense>
+          </div>
         </main>
       </div>
 
@@ -534,6 +559,7 @@ export default function App() {
       />
       <SessionWatch />
       <PullToRefresh onRefresh={refreshAll} />
+      <PwaManager />
       <ToastHost />
     </div>
   );

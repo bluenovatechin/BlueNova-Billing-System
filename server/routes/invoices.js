@@ -33,7 +33,7 @@ function listQuery(q) {
 
 // GET invoices (filters: storeId, status, from, to, search)
 router.get('/', handle(async (req, res) => {
-  const invoices = await Invoice.find(listQuery(req.query)).sort({ date: -1, createdAt: -1 });
+  const invoices = await Invoice.find(listQuery(req.query)).sort({ date: -1, createdAt: -1 }).lean();
   res.json(invoices);
 }));
 

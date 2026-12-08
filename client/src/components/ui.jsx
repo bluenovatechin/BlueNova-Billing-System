@@ -238,7 +238,7 @@ export function ComboBox({
       />
       {open && !disabled && (items.length > 0 || emptyText) && (
         <div className="autocomplete-dropdown" style={listWidth ? { width: listWidth } : undefined} ref={listRef}>
-          {items.map((item, i) => (
+          {items.slice(0, 40).map((item, i) => (
             <div
               key={item._id || i}
               className={`autocomplete-item ${i === active ? 'active' : ''}`}

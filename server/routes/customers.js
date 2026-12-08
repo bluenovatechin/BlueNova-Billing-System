@@ -54,7 +54,7 @@ router.get('/', handle(async (req, res) => {
     const rx = { $regex: escapeRegex(search), $options: 'i' };
     query.$or = [{ name: rx }, { phone: rx }, { gstin: rx }, { area: rx }, { buyerId: rx }];
   }
-  res.json(await Customer.find(query).sort({ name: 1 }));
+  res.json(await Customer.find(query).sort({ name: 1 }).lean());
 }));
 
 // GET customer by ID

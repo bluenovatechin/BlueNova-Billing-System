@@ -50,7 +50,7 @@ router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
     const rx = { $regex: escapeRegex(search), $options: 'i' };
     query.$or = [{ name: rx }, { phone: rx }, { gstin: rx }, { supplierCode: rx }, { contactPerson: rx }];
   }
-  res.json(await Supplier.find(query).sort({ name: 1 }));
+  res.json(await Supplier.find(query).sort({ name: 1 }).lean());
 }));
 
 router.get('/:id', requireRole('owner', 'ca'), handle(async (req, res) => {

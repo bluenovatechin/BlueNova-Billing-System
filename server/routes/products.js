@@ -81,7 +81,7 @@ router.get('/', handle(async (req, res) => {
     const rx = { $regex: escapeRegex(search), $options: 'i' };
     query.$or = [{ name: rx }, { composition: rx }, { batchNo: rx }, { hsn: rx }, { sku: rx }, { barcode: rx }, { manufacturer: rx }];
   }
-  let products = await Product.find(query).sort({ name: 1 });
+  let products = await Product.find(query).sort({ name: 1 }).lean();
   if (lowStock === 'true') products = products.filter(p => p.currentStock <= p.minStock);
   const role = req.actor?.role || 'owner';
   res.json(products.map(p => sanitizeProductForRole(p, role)));

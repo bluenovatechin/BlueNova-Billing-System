@@ -17,7 +17,7 @@ router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
   if (supplierId) query.supplierId = supplierId;
   const range = dateRangeFilter(from, to);
   if (range) query.date = range;
-  res.json(await PurchaseBill.find(query).sort({ date: -1, createdAt: -1 }));
+  res.json(await PurchaseBill.find(query).sort({ date: -1, createdAt: -1 }).lean());
 }));
 
 router.get('/:id', requireRole('owner', 'ca'), handle(async (req, res) => {

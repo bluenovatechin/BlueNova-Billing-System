@@ -40,7 +40,7 @@ router.get('/', handle(async (req, res) => {
   if (linkedInvoiceId) query.linkedInvoiceId = linkedInvoiceId;
   const range = dateRangeFilter(from, to);
   if (range) query.date = range;
-  res.json(await ReturnNote.find(query).sort({ date: -1, createdAt: -1 }));
+  res.json(await ReturnNote.find(query).sort({ date: -1, createdAt: -1 }).lean());
 }));
 
 /** Quantity of each item already returned against an invoice / purchase bill. */

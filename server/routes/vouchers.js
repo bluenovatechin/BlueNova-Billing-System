@@ -17,7 +17,7 @@ router.get('/', requireRole('owner', 'ca'), handle(async (req, res) => {
   if (voucherType) query.voucherType = voucherType;
   const range = dateRangeFilter(from, to);
   if (range) query.date = range;
-  res.json(await VoucherEntry.find(query).sort({ date: -1, createdAt: -1 }));
+  res.json(await VoucherEntry.find(query).sort({ date: -1, createdAt: -1 }).lean());
 }));
 
 function balanceOf(doc, creditField) {

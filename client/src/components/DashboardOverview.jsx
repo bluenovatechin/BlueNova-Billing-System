@@ -43,6 +43,19 @@ export default function DashboardOverview({ store, profile, userRole, products, 
   const billed = inPeriod.reduce((s, i) => s + Number(i.totals?.grandTotal || 0), 0);
   const received = inPeriod.reduce((s, i) => s + paidOf(i), 0);
   const gst = inPeriod.reduce((s, i) => s + Number(i.totals?.cgst || 0) + Number(i.totals?.sgst || 0) + Number(i.totals?.igst || 0), 0);
+  const netSales = Math.max(0, billed - gst);
+  const estimatedCogs = useMemo(() => {
+    const costByProductId = new Map(products.map(p => [String(p._id), Number(p.purchaseRate || 0)]));
+    return inPeriod.reduce((sum, inv) => {
+      return sum + (inv.lines || []).reduce((ls, l) => {
+        const rate = Number(l.purchaseRate ?? costByProductId.get(String(l.productId)) ?? 0);
+        return ls + rate * (Number(l.qty || 0) + Number(l.free || 0));
+      }, 0);
+    }, 0);
+  }, [inPeriod, products]);
+  const grossProfit = netSales - estimatedCogs;
+  const grossMarginPct = netSales > 0 ? Math.round((grossProfit / netSales) * 100) : 0;
+  const collectionPct = billed > 0 ? Math.round((received / billed) * 100) : 0;
   const byMode = inPeriod.reduce((acc, i) => {
     const m = (i.paymentMode || 'credit').toUpperCase();
     acc[m] = (acc[m] || 0) + Number(i.totals?.grandTotal || 0);
@@ -145,6 +158,37 @@ export default function DashboardOverview({ store, profile, userRole, products, 
           <div className="kpi-sub">{profile.itemPlural.toLowerCase()} {t('at or below minimum')}</div>
         </div>
       </div>
+
+      {userRole !== 'salesperson' && (
+        <div className="box-card" style={{ marginBottom: '1.25rem' }}>
+          <div className="box-card-header">
+            <div className="box-card-title" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <TrendingUp size={16} color="var(--primary)" /> {t('Executive P&L Snapshot')} · {t(periodLabel)}
+            </div>
+            <button type="button" className="link-btn" onClick={() => onNavigate('reports-gst')}>{t('Full GST & Margin Reports')} →</button>
+          </div>
+          <div className="box-card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '1rem' }}>
+            <div>
+              <div className="eyebrow">{t('Net Sales (Excl. GST)')}</div>
+              <div className="num" style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2 }}>{inr(netSales)}</div>
+            </div>
+            <div>
+              <div className="eyebrow">{t('Estimated COGS')}</div>
+              <div className="num" style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2, color: 'var(--text-secondary)' }}>{inr(estimatedCogs)}</div>
+            </div>
+            <div>
+              <div className="eyebrow">{t('Gross Profit')}</div>
+              <div className={`num ${grossProfit >= 0 ? 'text-green' : 'text-red'}`} style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2 }}>
+                {inr(grossProfit)} <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>({grossMarginPct}%)</span>
+              </div>
+            </div>
+            <div>
+              <div className="eyebrow">{t('Collection Rate')}</div>
+              <div className="num" style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2, color: 'var(--primary)' }}>{collectionPct}%</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Charts Row: Sales Trend Bars + Payment Breakdown Donut */}
       <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 0.65fr', gap: '1.25rem', marginBottom: '1.25rem' }}>

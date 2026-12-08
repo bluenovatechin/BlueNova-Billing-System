@@ -14,6 +14,7 @@ export const session = {
   get remember() { return localStorage.getItem(KEYS.remember) !== '0'; },
   setRemember(on) { localStorage.setItem(KEYS.remember, on ? '1' : '0'); },
   set({ role, name, token }) {
+    invalidateGetCache();
     if (role) localStorage.setItem(KEYS.role, role);
     if (name !== undefined) localStorage.setItem(KEYS.name, name || '');
     if (token !== undefined) {
@@ -23,6 +24,7 @@ export const session = {
     }
   },
   clear() {
+    invalidateGetCache();
     localStorage.removeItem(KEYS.token);
     sessionStorage.removeItem(KEYS.token);
   },
@@ -50,62 +52,93 @@ function authHeaders() {
   return session.token ? { Authorization: `Bearer ${session.token}` } : {};
 }
 
+// ------------------------------------------------------------ fast GET cache + in-flight deduplication
+const GET_CACHE_TTL_MS = 10000;
+const getCache = new Map(); // url -> { expiresAt, data }
+const inflightGet = new Map(); // url -> Promise
+export function invalidateGetCache() {
+  getCache.clear();
+}
+
 async function fetchJson(url, options = {}) {
-  let res;
   const isRead = !options.method || options.method === 'GET';
-  pending += 1;
-  const slowTimer = setTimeout(() => netState('slow'), 4000);
-  try {
-    // Reads are retried (the server may be waking up); saves are never sent twice.
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        res = await fetch(`${API_BASE}${url}`, {
-          ...options,
-          headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers }
-        });
-        break;
-      } catch {
-        if (!isRead || attempt >= 2) {
-          netState('offline');
-          throw new Error(API_ORIGIN
-            ? 'Cannot reach the BlueNova server. Check your internet and try again.'
-            : 'Cannot reach the BlueNova server. Is it running? (Start-BlueNova.bat)');
+  if (!isRead) {
+    invalidateGetCache();
+  } else if (!options.noCache) {
+    const cached = getCache.get(url);
+    if (cached && cached.expiresAt > Date.now()) return cached.data;
+    if (inflightGet.has(url)) return inflightGet.get(url);
+  }
+
+  const run = (async () => {
+    let res;
+    pending += 1;
+    const slowTimer = setTimeout(() => netState('slow'), 4000);
+    try {
+      // Reads are retried (the server may be waking up); saves are never sent twice.
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          res = await fetch(`${API_BASE}${url}`, {
+            ...options,
+            headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers }
+          });
+          break;
+        } catch {
+          if (!isRead || attempt >= 2) {
+            netState('offline');
+            throw new Error(API_ORIGIN
+              ? 'Cannot reach the BlueNova server. Check your internet and try again.'
+              : 'Cannot reach the BlueNova server. Is it running? (Start-BlueNova.bat)');
+          }
+          netState('slow');
+          await wait(3000 * (attempt + 1));
         }
-        netState('slow');
-        await wait(3000 * (attempt + 1));
       }
+      netState('ok');
+    } finally {
+      clearTimeout(slowTimer);
+      pending -= 1;
     }
-    netState('ok');
-  } finally {
-    clearTimeout(slowTimer);
-    pending -= 1;
-  }
-  // Sliding renewal: the server hands out a fresh sign-in token while you keep working
-  const renewed = res.headers.get('X-Auth-Token');
-  if (renewed && session.token) session.set({ token: renewed });
-  const text = await res.text();
-  let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
-  }
-  if (!res.ok) {
-    if (res.status === 401 && data?.code === 'AUTH_REQUIRED' && !url.startsWith('/auth/')) {
-      window.dispatchEvent(new Event('bluenova:signed-out'));
+    // Sliding renewal: the server hands out a fresh sign-in token while you keep working
+    const renewed = res.headers.get('X-Auth-Token');
+    if (renewed && session.token) session.set({ token: renewed });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
     }
-    // A 404 that is not JSON means the server running is an older BlueNova version without this feature
-    const outdated = res.status === 404 && !data;
-    const err = new Error(outdated
-      ? 'The BlueNova server running on this PC is an old version. Close the old server window and start Start-BlueNova.bat again.'
-      : ((data && data.error) || `Server error (${res.status})`));
-    err.outdated = outdated;
-    err.status = res.status;
-    err.code = data?.code;
-    if (data?.code === 'SUSPENDED') window.dispatchEvent(new Event('bluenova:suspended'));
-    throw err;
+    if (!res.ok) {
+      if (res.status === 401 && data?.code === 'AUTH_REQUIRED' && !url.startsWith('/auth/')) {
+        window.dispatchEvent(new Event('bluenova:signed-out'));
+      }
+      // A 404 that is not JSON means the server running is an older BlueNova version without this feature
+      const outdated = res.status === 404 && !data;
+      const err = new Error(outdated
+        ? 'The BlueNova server running on this PC is an old version. Close the old server window and start Start-BlueNova.bat again.'
+        : ((data && data.error) || `Server error (${res.status})`));
+      err.outdated = outdated;
+      err.status = res.status;
+      err.code = data?.code;
+      if (data?.code === 'SUSPENDED') window.dispatchEvent(new Event('bluenova:suspended'));
+      throw err;
+    }
+    if (isRead && !options.noCache) {
+      getCache.set(url, { expiresAt: Date.now() + GET_CACHE_TTL_MS, data });
+    }
+    return data;
+  })();
+
+  if (isRead && !options.noCache) {
+    inflightGet.set(url, run);
+    try {
+      return await run;
+    } finally {
+      inflightGet.delete(url);
+    }
   }
-  return data;
+  return run;
 }
 
 /** Downloads a file from the API (keeps the session header, unlike window.open). */
