@@ -161,6 +161,59 @@ async function download(url, fallbackName) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/** Subscribes to live store-change events over SSE (with Authorization header & auto-reconnect). */
+export function openEventStream(onEvent) {
+  let stopped = false;
+  let controller = null;
+  let retryDelay = 1500;
+
+  const connect = async () => {
+    while (!stopped) {
+      if (!session.token) return;
+      controller = new AbortController();
+      let lastData = Date.now();
+      const current = controller;
+      const watchdog = setInterval(() => {
+        if (Date.now() - lastData > 40000) current.abort();
+      }, 5000);
+      try {
+        const res = await fetch(`${API_BASE}/events`, { headers: authHeaders(), signal: controller.signal });
+        if (res.status === 401 || !res.ok || !res.body) throw new Error('stream unavailable');
+        retryDelay = 1500;
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        while (!stopped) {
+          const { value, done } = await reader.read();
+          lastData = Date.now();
+          if (done) break;
+          buffer += value;
+          let sep;
+          while ((sep = buffer.indexOf('\n\n')) !== -1) {
+            const frame = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            const data = frame.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6)).join('\n');
+            if (data) {
+              try { onEvent(JSON.parse(data)); } catch { /* ignore */ }
+            }
+          }
+        }
+      } catch {
+        // Reconnect with backoff
+      }
+      clearInterval(watchdog);
+      if (stopped) return;
+      await wait(retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30000);
+    }
+  };
+
+  connect();
+  return () => {
+    stopped = true;
+    controller?.abort();
+  };
+}
+
 const qs = (obj) => {
   const clean = Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== ''));
   return new URLSearchParams(clean).toString();

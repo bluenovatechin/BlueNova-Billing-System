@@ -28,6 +28,7 @@ const authRoutes = require('./routes/auth');
 const teamRoutes = require('./routes/team');
 const adminRoutes = require('./routes/admin');
 const { attachActor } = require('./middleware/rbac');
+const { addStream, broadcastChange, keyFor } = require('./events');
 
 const app = express();
 app.disable('x-powered-by');
@@ -129,6 +130,24 @@ app.use('/api', attachActor);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'BlueNova Billing Server' });
+});
+
+// Live SSE stream for multi-counter / multi-tab real-time updates
+app.get('/api/events', (req, res) => {
+  if (!req.actor) return res.status(401).json({ error: 'Authentication required' });
+  addStream(req, res);
+});
+
+// Broadcast store changes to connected counters on any successful write
+app.use('/api', (req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.path.startsWith('/auth') && !req.path.startsWith('/agent')) {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400 && req.actor) {
+        broadcastChange(keyFor(req), { type: 'store:changed', path: req.path, ts: Date.now() });
+      }
+    });
+  }
+  next();
 });
 
 app.use('/api/auth', authRoutes);

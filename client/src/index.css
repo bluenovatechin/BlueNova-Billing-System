@@ -59,6 +59,28 @@
   animation: pageEnter 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Touch ergonomics & hover-reveal row actions (aligned with HandleMyDesk) */
+@media (hover: hover) and (pointer: fine) {
+  .hover-reveal {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  tr:hover .hover-reveal,
+  .hover-reveal:focus,
+  .hover-reveal:focus-within {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  button, a, [role="button"], input, select {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .btn-action, .icon-btn, .nav-item {
+    min-height: 44px;
+  }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
